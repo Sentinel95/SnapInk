@@ -1,6 +1,8 @@
-# SnapInk 0.6.1
+# SnapInk 0.6.2 for Windows
 
 SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR.
+
+The Windows selection overlay now opts out of full-screen detection. This prevents the Do Not Disturb bell from flashing after free capture, fixed-region setup and window selection. SnapInk leaves your Windows notification settings unchanged.
 
 In the Windows dashboard and editor, **Ctrl+C** copies the image even if text is selected in the OCR panel. After a direct screenshot, repeated copies use the new screenshot until you interact with the editor again. Use **Capture + OCR** or **Copy text** when you want text. You can still copy selected text while typing a label.
 
@@ -8,9 +10,10 @@ When SnapInk is in the tray, a regular capture already puts the image on the cli
 
 ## Downloads
 
-[Windows x64 ZIP](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-Windows-x64.zip) · [Apple silicon DMG](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) · [Release notes and checksums](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.1)
+- [Windows x64 ZIP v0.6.2](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Windows-x64.zip) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.2)
+- [Apple silicon DMG v0.6.1](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.1)
 
-## Apple silicon Macs
+## Apple silicon Macs (0.6.1)
 
 SnapInk targets **macOS 13 Ventura or later on Apple silicon**.
 
