@@ -1,0 +1,81 @@
+name: Publish SnapInk v0.6.2
+on:
+  push:
+    branches: [build/publish-v0.6.2]
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'Sentinel95/SnapInk'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5f2b502b75f3f9c543f707f0415ecb962b0160e0
+          persist-credentials: false
+      - name: Test Windows before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.101.0-x86_64-pc-windows-msvc --profile minimal --no-self-update
+          $env:RUSTUP_TOOLCHAIN = '1.101.0-x86_64-pc-windows-msvc'
+          cargo test --locked --release -- --test-threads=1
+          cargo build --locked --release --bin SnapInk
+          New-Item -ItemType Directory package | Out-Null
+          Copy-Item target/release/SnapInk.exe, README.md package
+          git archive --format=zip -o source.zip HEAD -- src macos build.rs Cargo.toml Cargo.lock README.md 'Build SnapInk.command'
+          Expand-Archive source.zip package/source
+          Compress-Archive -Path package/* -DestinationPath SnapInk-v0.6.2-Windows-x64.zip
+          Expand-Archive SnapInk-v0.6.2-Windows-x64.zip verify
+          if ((Get-FileHash verify/SnapInk.exe).Hash -ne (Get-FileHash target/release/SnapInk.exe).Hash) {throw "Incorrect executable"}
+          (Get-FileHash SnapInk-v0.6.2-Windows-x64.zip).Hash
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-tested
+          path: SnapInk-v0.6.2-Windows-x64.zip
+          if-no-files-found: error
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-tested
+      - name: Verify the Windows package, publish and check the public download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Sentinel95/SnapInk
+        run: |
+          set -euo pipefail
+          win=SnapInk-v0.6.2-Windows-x64.zip
+          api=repos/Sentinel95/SnapInk
+          test "$(gh api "$api/commits/main" --jq .sha)" = 5f2b502b75f3f9c543f707f0415ecb962b0160e0
+          unzip -tq "$win"
+          unzip -p "$win" source/Cargo.toml | grep -F 'version = "0.6.2"'
+          unzip -p "$win" source/src/capture.rs | grep -F 'NonRudeHWND'
+          sha256sum "$win" | tee checksums.txt
+          cat > notes.md <<'EOF'
+          ## Windows 11 x64
+
+          Fixed a brief Do Not Disturb bell flash when finishing a screenshot. SnapInk tells Windows that the selection overlay is temporary, leaving your notification preferences alone. This covers free capture, fixed-region setup and app window selection, including Capture + OCR.
+
+          Quit SnapInk from the tray, extract the ZIP and launch SnapInk.exe. The package includes source code.
+
+          ## Mac
+
+          This update only changes Windows. [Download SnapInk v0.6.1 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) or see the [Mac release notes](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.1).
+
+          ## Windows ZIP SHA-256
+
+          EOF
+          sed 's/^/    /' checksums.txt >> notes.md
+          gh release create v0.6.2 "$win" --target 5f2b502b75f3f9c543f707f0415ecb962b0160e0 --title "SnapInk v0.6.2 for Windows" --notes-file notes.md
+          mkdir downloads
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/$win" -o "downloads/$win"
+          (cd downloads && sha256sum -c ../checksums.txt)
