@@ -1,0 +1,41 @@
+name: Publish SnapInk v0.6.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-snapink-0.6.0.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'Sentinel95/SnapInk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Sentinel95/SnapInk
+    steps:
+      - name: Check the Windows ZIP, publish it and verify the download
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset=SnapInk-v0.6.0-Windows-x64.zip
+          gh api "repos/$GH_REPO/git/blobs/3d3d2e2965b5d6f5fa038b1a7e062ec1b6dbb1b2" --jq .content | base64 --decode > "$asset"
+          echo "33d8849cd2417df71144a77d92fdc25702a2800115d1098445d5eca624f2f4fd  $asset" | sha256sum -c -
+          cat > notes.md <<'NOTES'
+          ## What's new
+
+          - Open a capture in your default photo viewer or right-click a thumbnail or preview and choose **Open with...** to pick a Windows PNG app.
+          - Click **Resume editing** on the capture marked **Editing** or **Back to editor** from anywhere in Dashboard. SnapInk keeps your annotations, zoom, OCR panel and undo history.
+          - Select **Text** to drag labels. Press **Esc** to cancel a move. The new Undo and Redo arrows also work with **Ctrl+Z** and **Ctrl+Y**.
+
+          Dashboard opens the original capture in a temporary PNG. To share an edited or redacted image, use **Save PNG** in the editor.
+
+          ## Windows 11 x64
+
+          Exit any older version from the tray. Download **SnapInk-v0.6.0-Windows-x64.zip**, extract it and run **SnapInk.exe**. The ZIP includes the portable app and source code.
+
+          SHA-256 of the ZIP is `33d8849cd2417df71144a77d92fdc25702a2800115d1098445d5eca624f2f4fd`.
+          NOTES
+          gh release create v0.6.0 "$asset" --target d3e500320639dd033b8cb9b0e9b9d4ea6013c078 --title "SnapInk v0.6.0 for Windows" --notes-file notes.md --latest
+          gh release download v0.6.0 --pattern "$asset" --dir verified
+          cmp "$asset" "verified/$asset"
