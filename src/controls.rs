@@ -74,17 +74,29 @@ impl App {
                             }
                         }
                         let count = self.recent.len();
+                        let resume = self.dashboard.shown && self.doc.is_some();
                         if ui
                             .add_enabled(
                                 count > 0,
                                 Button::new(format!("Dashboard ({count})"))
                                     .selected(self.dashboard.shown),
                             )
-                            .on_hover_text("Browse original screenshots from this session")
+                            .on_hover_text(if resume {
+                                "Return to your current edit   Esc"
+                            } else {
+                                "Browse original screenshots from this session"
+                            })
                             .on_disabled_hover_text("Your captures will appear here")
                             .clicked()
                         {
-                            self.dashboard.shown = true;
+                            if resume {
+                                self.dashboard.close();
+                            } else {
+                                self.dashboard.shown = true;
+                                if let Some(id) = self.editing_id {
+                                    self.dashboard.selected = Some(id);
+                                }
+                            }
                         }
                     });
                 });

@@ -1,0 +1,423 @@
+use super::*;
+use capture::Event as Notice;
+struct Session {
+    ctx: Context,
+    app: App,
+    events: mpsc::Sender<Notice>,
+}
+impl Session {
+    fn new() -> Self {
+        let ctx = Context::default();
+        install(&ctx);
+        let (events, rx) = mpsc::channel();
+        let app = App::with_events(0, Prefs::default(), recent::Recent::default(), rx);
+        Self { ctx, app, events }
+    }
+    fn shot(&mut self, pixel: u8, background: bool, ocr: bool) {
+        let image = Arc::new(RgbaImage::from_pixel(
+            1800,
+            900,
+            image::Rgba([pixel, 30, 25, 255]),
+        ));
+        let id = self.app.recent.add(image, Mode::Free, ocr);
+        self.events.send(Notice::Recent { id, background }).unwrap();
+        self.app.process_events(&self.ctx);
+    }
+    fn frame(&mut self, events: Vec<Event>) -> FullOutput {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(790., 490.))),
+            events,
+            ..Default::default()
+        };
+        self.ctx.run_ui(input, |ui| self.app.render(ui))
+    }
+    fn gesture(&mut self, from: Pos2, to: Pos2) {
+        self.frame(vec![Event::PointerMoved(from)]);
+        for (pos, pressed) in [(from, true), (to, false)] {
+            self.frame(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+        }
+    }
+    fn history_icon(&mut self, redo: bool) {
+        self.frame(vec![]);
+        let pos = pos2(if redo { 758. } else { 719. }, 123.);
+        self.gesture(pos, pos);
+    }
+    fn right_click(&mut self, pos: Pos2) {
+        self.frame(vec![]);
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        self.frame(vec![]);
+        assert!(Popup::is_any_open(&self.ctx));
+    }
+    fn key(&mut self, key: Key) {
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+    }
+    fn click(&mut self, label: &str) {
+        self.frame(vec![]);
+        let output = self.frame(vec![]);
+        let point = output
+            .shapes
+            .iter()
+            .rev()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("Missing button {label}"));
+        assert!(point.x < 790. && point.y < 490.);
+        self.gesture(point, point);
+    }
+}
+#[test]
+fn select_original_edit_and_resume_after_tray_capture() {
+    let mut s = Session::new();
+    s.shot(50, true, false);
+    s.shot(100, true, true);
+    assert_eq!(s.app.dashboard.selected, Some(2));
+    s.click("Free capture  OCR");
+    s.click("Edit capture");
+    assert!(!s.app.dashboard.shown);
+    let doc = s.app.doc.as_ref().unwrap();
+    assert_eq!(doc.image.dimensions(), (1800, 900));
+    assert_eq!(doc.image[(0, 0)][0], 100);
+    // At minimum window size the toolbar has icons without text.
+    s.frame(vec![]);
+    let blackout = pos2(206., 123.);
+    s.gesture(blackout, blackout);
+    assert_eq!(s.app.tool, Tool::Blackout);
+    s.gesture(pos2(350., 270.), pos2(420., 330.));
+    let doc = s.app.doc.as_ref().unwrap();
+    assert!(doc.can_undo());
+    assert_eq!(doc.image[(900, 450)][0], 0);
+    assert_eq!(s.app.recent.snapshot()[0].image[(900, 450)][0], 100);
+    s.shot(150, false, false);
+    assert!(!s.app.dashboard.shown);
+    s.shot(200, true, false);
+    assert!(s.app.dashboard.shown);
+    s.click("Edit capture");
+    assert!(s.app.dashboard.confirming());
+    s.click("Cancel");
+    s.click("Back to editor");
+    assert!(!s.app.dashboard.shown);
+    assert_eq!(s.app.doc.as_ref().unwrap().image[(900, 450)][0], 0);
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image[(900, 450)][0], 100);
+}
+#[test]
+fn new_capture_cancels_stale_prompt_and_replace_opens_latest() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::new(50, 50));
+    s.app.doc.as_mut().unwrap().replace(RgbaImage::new(10, 10));
+    s.shot(10, true, false);
+    s.click("Edit capture");
+    assert!(s.app.dashboard.confirming());
+    s.shot(20, true, false);
+    assert!(!s.app.dashboard.confirming());
+    assert_eq!(s.app.doc.as_ref().unwrap().image.dimensions(), (10, 10));
+    s.click("Edit capture");
+    s.click("Replace");
+    assert!(!s.app.dashboard.shown);
+    let doc = s.app.doc.as_ref().unwrap();
+    assert_eq!(doc.image[(0, 0)][0], 20);
+    assert!(!doc.can_undo());
+}
+#[test]
+fn older_shot_remove_and_clear_using_dashboard_buttons() {
+    let mut s = Session::new();
+    s.shot(1, true, true);
+    s.shot(2, true, false);
+    s.click("Free capture  OCR");
+    assert_eq!(s.app.dashboard.selected, Some(1));
+    s.click("Remove");
+    assert_eq!(s.app.recent.snapshot()[0].id, 2);
+    assert_eq!(s.app.recent.len(), 1);
+    s.click("Clear");
+    assert!(s.app.dashboard.confirming());
+    s.click("Clear captures");
+    assert!(!s.app.dashboard.shown);
+    assert_eq!(s.app.recent.len(), 0);
+    assert!(s.app.dashboard.thumbs.is_empty());
+    assert!(s.app.dashboard.preview.is_none());
+}
+
+#[test]
+fn add_text_drag_undo_redo_and_resume_from_dashboard() {
+    let mut s = Session::new();
+    s.shot(80, true, false);
+    s.click("Edit capture");
+    s.frame(vec![]);
+    let text_tool = pos2(249., 123.);
+    s.gesture(text_tool, text_tool);
+    assert_eq!(s.app.tool, Tool::Text);
+    let at = pos2(240., 234.);
+    s.gesture(at, at);
+    assert!(s.app.draft.is_some());
+    s.frame(vec![]);
+    s.frame(vec![Event::Text("Drag me".into())]);
+    assert_eq!(s.app.draft.as_ref().unwrap().text, "Drag me");
+    s.click("Add text");
+    assert!(s.app.draft.is_none());
+    let start = s.app.doc.as_ref().unwrap().image.clone();
+    let original = s.app.recent.snapshot()[0].image.clone();
+    assert_ne!(original, start);
+    let from = at + vec2(10., 5.);
+    s.gesture(from, from);
+    assert!(s.app.draft.is_none());
+    s.gesture(from, from + vec2(110., 38.));
+    let end = s.app.doc.as_ref().unwrap().image.clone();
+    assert_ne!(start, end);
+    assert_eq!(s.app.recent.snapshot()[0].image, original);
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, start);
+    s.history_icon(true);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, end);
+    s.shot(200, true, false);
+    s.click("Back to editor");
+    s.gesture(from + vec2(110., 38.), from);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, start);
+    s.history_icon(false);
+    s.history_icon(false);
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+    assert!(!s.app.doc.as_ref().unwrap().can_undo());
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+}
+#[test]
+fn drag_zoomed_and_panned_label_cancel_then_clamp() {
+    let mut s = Session::new();
+    s.app
+        .load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+    s.app.tool = Tool::Text;
+    let d = s.app.doc.as_mut().unwrap();
+    d.add_label((150, 93), "Move", 24, [0, 0, 0, 255]).unwrap();
+    let original = d.image.clone();
+    s.app.zoom = 2.;
+    s.app.pan = vec2(14., 19.);
+    s.frame(vec![]);
+    // The viewport center at minimum size is (395,299).
+    let from = pos2(395., 299.) + s.app.pan + vec2(-42., -7.) * s.app.zoom;
+    let pointer = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    s.frame(vec![Event::PointerMoved(from)]);
+    s.frame(vec![pointer(from, true)]);
+    let target = from + vec2(77., 40.);
+    s.frame(vec![Event::PointerMoved(target)]);
+    assert!(s.app.moving_text.is_some());
+    assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+    let escape = |pressed| Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    s.frame(vec![escape(true)]);
+    s.frame(vec![escape(false), pointer(target, false)]);
+    assert!(s.app.moving_text.is_none());
+    assert!(s.app.draft.is_none());
+    assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+    s.gesture(from, from + vec2(100., 40.));
+    let (_, r) = s
+        .app
+        .doc
+        .as_ref()
+        .unwrap()
+        .hit_label(pos2(205., 120.))
+        .unwrap();
+    assert_eq!(r.min, pos2(200., 113.));
+    s.gesture(from + vec2(100., 40.), pos2(1200., 880.));
+    let (_, r) = s
+        .app
+        .doc
+        .as_ref()
+        .unwrap()
+        .hit_label(pos2(399., 219.))
+        .unwrap();
+    assert_eq!(r.max, pos2(400., 220.));
+}
+
+#[test]
+fn right_click_opens_the_selected_original_and_cleans_up() {
+    let mut s = Session::new();
+    s.shot(48, true, true);
+    s.shot(109, true, false);
+    s.click("Edit capture");
+    s.app
+        .doc
+        .as_mut()
+        .unwrap()
+        .add_label((90, 45), "Keep me", 35, [255; 4])
+        .unwrap();
+    let edited = s.app.doc.as_ref().unwrap().image.clone();
+    s.click("Dashboard (2)");
+    s.right_click(pos2(53., 258.));
+    assert_eq!(s.app.dashboard.selected, Some(1));
+    s.click("Open in default viewer");
+    assert!(!Popup::is_any_open(&s.ctx));
+    let (mode, path) = s.app.viewer.requests[0].clone();
+    assert_eq!(mode, Target::Default);
+    assert!(image::open(&path).unwrap().into_rgba8() == *s.app.recent.snapshot()[1].image);
+    s.right_click(pos2(495., 225.));
+    s.click("Open with...");
+    assert!(s.app.dashboard.confirming());
+    assert_eq!(s.app.viewer.requests.len(), 1);
+    let first = s.app.viewer.apps.first().map(|a| a.0.clone());
+    s.click(first.as_deref().unwrap_or("Use default viewer"));
+    let (mode, second) = s.app.viewer.requests[1].clone();
+    assert_eq!(
+        mode,
+        if first.is_some() {
+            Target::App(0)
+        } else {
+            Target::Default
+        }
+    );
+    assert!(image::open(&second).unwrap().into_rgba8() == *s.app.recent.snapshot()[1].image);
+    assert!(s.app.dashboard.shown);
+    assert!(Arc::ptr_eq(&s.app.doc.as_ref().unwrap().image, &edited));
+    s.right_click(pos2(53., 258.));
+    s.click("Remove from history");
+    assert!(!path.exists() && !second.exists());
+    assert_eq!(s.app.recent.len(), 1);
+    s.click("Open in viewer");
+    let (mode, last) = s.app.viewer.requests[2].clone();
+    assert_eq!(mode, Target::Default);
+    assert!(image::open(&last).unwrap().into_rgba8() == *s.app.recent.snapshot()[0].image);
+    s.click("Back to editor");
+    assert!(last.exists());
+    assert!(Arc::ptr_eq(&s.app.doc.as_ref().unwrap().image, &edited));
+    drop(s);
+    assert!(!last.exists());
+}
+
+#[test]
+fn dashboard_resumes_the_same_document_and_view_across_navigation() {
+    let mut s = Session::new();
+    s.shot(80, true, true);
+    s.click("Edit capture");
+    s.app
+        .doc
+        .as_mut()
+        .unwrap()
+        .add_label((10, 23), "Test", 26, [255; 4])
+        .unwrap();
+    let edited = s.app.doc.as_ref().unwrap().image.clone();
+    s.app.zoom = 2.;
+    s.app.pan = vec2(15., 11.);
+    s.app.ocr = Some(Recognition {
+        text: "Corrected".into(),
+        pending: None,
+        error: String::new(),
+    });
+    s.shot(90, false, false);
+    s.click("Dashboard (2)");
+    assert_eq!(s.app.dashboard.selected, Some(1));
+    s.click("Resume editing");
+    assert!(!s.app.dashboard.shown);
+    assert_eq!(s.app.ocr.as_ref().unwrap().text, "Corrected");
+    assert_eq!(s.app.zoom, 2.);
+    assert_eq!(s.app.pan, vec2(15., 11.));
+    s.click("Dashboard (2)");
+    s.key(Key::Enter);
+    assert!(!s.app.dashboard.shown && !s.app.dashboard.confirming());
+    s.click("Dashboard (2)");
+    s.click("Dashboard (2)");
+    assert!(!s.app.dashboard.shown);
+    assert!(Arc::ptr_eq(&s.app.doc.as_ref().unwrap().image, &edited));
+    s.history_icon(false);
+    assert!(s.app.doc.as_ref().unwrap().can_redo());
+    s.click("Dashboard (2)");
+    s.right_click(pos2(495., 225.));
+    s.click("Resume editing");
+    assert!(!s.app.dashboard.shown);
+    s.history_icon(true);
+    assert!(s.app.doc.as_ref().unwrap().image == edited);
+}
+
+#[test]
+fn dismissing_menu_and_arriving_shots_cannot_replace_an_edit() {
+    let mut s = Session::new();
+    s.shot(55, true, false);
+    s.click("Edit capture");
+    s.app
+        .doc
+        .as_mut()
+        .unwrap()
+        .add_label((25, 20), "Notes", 24, [255; 4])
+        .unwrap();
+    s.click("Dashboard (1)");
+    s.right_click(pos2(495., 225.));
+    s.key(Key::Escape);
+    assert!(s.app.dashboard.shown && !Popup::is_any_open(&s.ctx));
+    s.right_click(pos2(495., 225.));
+    s.click("Edit original...");
+    assert!(s.app.dashboard.confirming());
+    s.click("Cancel");
+    s.right_click(pos2(55., 180.));
+    s.shot(120, true, true);
+    s.frame(vec![]);
+    assert!(!Popup::is_any_open(&s.ctx));
+    assert_eq!(s.app.dashboard.selected, Some(2));
+    assert!(s.app.viewer.requests.is_empty());
+    s.key(Key::Escape);
+    assert!(!s.app.dashboard.shown);
+    assert!(s.app.doc.as_ref().unwrap().can_undo());
+    s.app.load(RgbaImage::new(320, 100));
+    assert_eq!(s.app.editing_id, None);
+}
+
+#[test]
+fn cancel_picker_and_clear_history_preserve_the_current_edit() {
+    let mut s = Session::new();
+    s.shot(73, true, false);
+    s.click("Edit capture");
+    s.app
+        .doc
+        .as_mut()
+        .unwrap()
+        .add_label((30, 30), "Important", 28, [255; 4])
+        .unwrap();
+    let edited = s.app.doc.as_ref().unwrap().image.clone();
+    s.click("Dashboard (1)");
+    s.right_click(pos2(455., 211.));
+    s.click("Open with...");
+    s.click("Cancel");
+    assert!(!s.app.dashboard.confirming() && s.app.viewer.requests.is_empty());
+    s.click("Open in viewer");
+    let path = s.app.viewer.requests[0].1.clone();
+    s.click("Clear");
+    s.click("Clear captures");
+    assert!(!s.app.dashboard.shown && !path.exists());
+    assert!(Arc::ptr_eq(&s.app.doc.as_ref().unwrap().image, &edited));
+    assert!(s.app.doc.as_ref().unwrap().can_undo());
+}

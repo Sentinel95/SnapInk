@@ -243,3 +243,43 @@ pub fn tool_button(ui: &mut Ui, tool: Tool, chosen: bool, wide: bool) -> bool {
         .on_hover_text(tool.title())
         .clicked()
 }
+
+pub fn history_button(ui: &mut Ui, redo: bool, enabled: bool) -> bool {
+    let (label, hint) = if redo {
+        ("Redo", "Redo   Ctrl+Y")
+    } else {
+        ("Undo", "Undo   Ctrl+Z")
+    };
+    let response = ui.add_enabled(
+        enabled,
+        Button::new("")
+            .min_size(vec2(36., 34.))
+            .frame_when_inactive(false),
+    );
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let c = response.rect.center();
+    let sign = if redo { -1. } else { 1. };
+    let pt = |x: f32, y| c + vec2(x * sign, y);
+    let color = if enabled {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().text_color().gamma_multiply(0.32)
+    };
+    let stroke = Stroke::new(1.9, color);
+    let painter = ui.painter();
+    painter.add(epaint::CubicBezierShape::from_points_stroke(
+        [pt(-8., -3.), pt(1., -3.), pt(8., -4.), pt(8., 7.)],
+        false,
+        Color32::TRANSPARENT,
+        stroke,
+    ));
+    painter.add(Shape::line(
+        vec![pt(-2.5, -8.5), pt(-8., -3.), pt(-2.5, 2.5)],
+        stroke,
+    ));
+    response
+        .on_hover_text(hint)
+        .on_disabled_hover_text(hint)
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .clicked()
+}

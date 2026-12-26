@@ -1,6 +1,6 @@
 [package]
 name = "snapink"
-version = "0.4.1"
+version = "0.6.0"
 edition = "2024"
 
 [[bin]]
@@ -14,7 +14,7 @@ eframe = { version = "0.38.1", default-features = false, features = ["glow", "de
 arboard = "3.7"
 image = { version = "0.25.10", default-features = false, features = ["png","jpeg","bmp","webp"] }
 raw-window-handle = "0.6"
-windows = { version = "0.62.2", features = ["Media_Ocr","Graphics_Imaging","Globalization","Storage_Streams","Security_Cryptography"] }
+windows = { version = "0.62.2", features = ["Media_Ocr","Graphics_Imaging","Globalization","Storage_Streams","Security_Cryptography","Win32_UI_Shell","Win32_System_Com"] }
 windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell","Win32_System_Registry","Win32_Foundation","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_System_LibraryLoader","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging","Win32_UI_Controls_Dialogs"] }
 
 [profile.release]

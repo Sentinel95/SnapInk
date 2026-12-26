@@ -1,14 +1,14 @@
-# SnapInk
+# SnapInk 0.6.0
 
 SnapInk is an offline screenshot editor for Windows 11 x64, written in Rust. Capture a region, a window or the entire desktop. Copy an image or extract text with Windows OCR, then reopen the original from the tray to edit it.
 
-## Windows download
+## Run on Windows
 
-Get **SnapInk-v0.4.1-Windows-x64.zip** from [Releases](https://github.com/Sentinel95/SnapInk/releases).
+[Download SnapInk v0.6.0 for Windows x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.0/SnapInk-v0.6.0-Windows-x64.zip) | [Release notes](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.0)
 
-SHA-256 of the Windows ZIP is `c1e16ad4e8b5509e3f1c8e09061b3862c0f727063640c0fd5050b9ee05aad7a9`.
+Exit any earlier version from the tray, extract the ZIP to a permanent folder and open **SnapInk.exe**. SnapInk works offline and needs no installer.
 
-Extract the ZIP to a permanent folder and open **SnapInk.exe**. Exit the previous version first so it releases the capture shortcut. SnapInk works offline and needs no installer.
+The ZIP's SHA-256 checksum is `33d8849cd2417df71144a77d92fdc25702a2800115d1098445d5eca624f2f4fd`.
 
 ## Dashboard
 
@@ -16,9 +16,19 @@ Close SnapInk with **X** to leave it running in the tray. Take a screenshot with
 
 When SnapInk is hidden or minimized, each screenshot copies the latest image to the clipboard and keeps the original in Dashboard. Capture + OCR copies plain text instead and keeps the image too. Use **Ctrl+V** to paste. The editor stays hidden through repeated captures. Only the selection overlay appears for modes that need it. If copying or OCR fails, the image is still on Dashboard. Preview preferences apply only with the editor open. This replaces the old Stay in tray after capture switch.
 
-Use **Dashboard** beside Settings to browse again. **Back to editor** or Esc resumes the current document with its undo history. Opening another shot for editing asks before discarding edits or OCR results. The dashboard keeps originals, so save edited versions with **Save PNG**.
+### Return to an edit
 
-SnapInk keeps up to 12 captures in memory. Large captures can reduce that count. The oldest drop off first as the images reach 192 MiB, and the latest is always retained. **Remove** forgets one original. **Clear** forgets all listed originals. Neither clears the open document or clipboard. **Exit SnapInk** ends the session and discards the dashboard. No screenshots are automatically saved to disk.
+Choose **Dashboard** while editing. The active capture is marked **Editing**. Click **Resume editing**, double-click its thumbnail or press **Enter** with that capture selected. From any other capture, choose **Back to editor**, click **Dashboard** again or press **Esc**. Your annotations, zoom, pan, OCR panel and undo history stay in place.
+
+The dashboard previews the original. To start over, right-click the active capture and choose **Edit original...**. SnapInk asks before discarding changes or OCR results. One document can be open at a time. Save changes with **Save PNG** before replacing it or quitting.
+
+### Open a capture in a photo viewer
+
+Click **Open in viewer** for the default Windows PNG viewer. Right-click a thumbnail or the large preview and select **Open with...** to choose from the PNG apps Windows recommends. This leaves the Windows default unchanged. Right-click also offers editing, copying, text recognition and removal.
+
+External apps receive a full-resolution temporary PNG of the original, including anything covered by edits. Use **Save PNG** in the editor to share an annotated or redacted image. SnapInk tries to remove temporary copies when the capture leaves history or the app exits. Files locked by a viewer or left after a crash may remain in the Windows temporary folder.
+
+SnapInk keeps up to 12 captures in memory. Large captures can reduce that count. The oldest drop off first as the images reach 192 MiB, and the latest is always retained. **Remove** forgets one original. **Clear** forgets all listed originals. Neither clears the open document or clipboard. **Exit SnapInk** ends the session and discards the dashboard. Capturing alone keeps images in memory.
 
 ## Tray menu
 
@@ -76,6 +86,14 @@ Close the editor with **X** to keep it in the notification area. Click the tray 
 - Scroll to zoom relative to the fitted view. Right-drag or middle-drag to pan. **Fit** resets the view.
 - Ctrl+Z undoes the last edit and Ctrl+Y redoes it. The app keeps a limited undo history for the current image only.
 - **Copy** (Ctrl+C) copies the edited image. **Save PNG** (Ctrl+S) writes the full-resolution result. Save before opening another image, opening another preview, creating a text image or quitting. These actions replace or discard the current document without a prompt.
+
+## Move text on a screenshot
+
+1. Choose **Text**, click the image, type a label and click **Add text**.
+2. With **Text** selected, point at the label to see its outline. Drag it into position and release. Press **Esc** during a drag to cancel.
+3. Use the curved left arrow (**Ctrl+Z**) to undo a move or the curved right arrow (**Ctrl+Y**) to redo it. Each drag counts as one edit.
+
+You can switch tools and return to **Text** to move earlier labels. Use **Back to editor** from Dashboard to resume the same document. Labels remain movable while that document is open. Saved PNGs and clipboard images contain the finished pixels, so reopening them won't restore movable labels.
 
 ## Text
 

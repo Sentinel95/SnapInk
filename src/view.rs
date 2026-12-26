@@ -1,4 +1,41 @@
 use super::*;
+
+pub(super) struct TextDrag {
+    index: usize,
+    bounds: Rect,
+    grab: Vec2,
+    erased: TextureHandle,
+    preview: Option<((u32, u32), TextureHandle)>,
+}
+
+fn image_texture(ctx: &Context, img: &RgbaImage) -> TextureHandle {
+    let max = ctx.input(|i| i.max_texture_side) as u32;
+    let scaled;
+    let pixels = if img.width().max(img.height()) > max {
+        let ratio = max as f64 / img.width().max(img.height()) as f64;
+        let rescale = |n: u32| ((n as f64 * ratio).round() as u32).clamp(1, max);
+        scaled = image::imageops::thumbnail(img, rescale(img.width()), rescale(img.height()));
+        &scaled
+    } else {
+        img
+    };
+    let data = ColorImage::from_rgba_unmultiplied(
+        [pixels.width() as usize, pixels.height() as usize],
+        pixels.as_raw(),
+    );
+    ctx.load_texture("working image", data, TextureOptions::LINEAR)
+}
+
+fn label_outline(p: &Painter, r: Rect) {
+    p.rect_stroke(
+        r.expand(2.),
+        3,
+        Stroke::new(3., Color32::from_white_alpha(215)),
+        StrokeKind::Middle,
+    );
+    p.rect_stroke(r.expand(2.), 3, Stroke::new(1.5, BLUE), StrokeKind::Middle);
+}
+
 impl App {
     pub(super) fn welcome(&mut self, ui: &mut Ui) {
         let c = ui.max_rect().center();
@@ -124,35 +161,14 @@ impl App {
         let size = vec2(img.width() as f32, img.height() as f32);
         let tex = self
             .texture
-            .get_or_insert_with(|| {
-                let max = ui.ctx().input(|i| i.max_texture_side) as u32;
-                let scaled;
-                let pixels = if img.width().max(img.height()) > max {
-                    let ratio = max as f64 / img.width().max(img.height()) as f64;
-                    let rescale = |n: u32| ((n as f64 * ratio).round() as u32).clamp(1, max);
-                    scaled = image::imageops::thumbnail(
-                        img.as_ref(),
-                        rescale(img.width()),
-                        rescale(img.height()),
-                    );
-                    &scaled
-                } else {
-                    img.as_ref()
-                };
-                let data = ColorImage::from_rgba_unmultiplied(
-                    [pixels.width() as usize, pixels.height() as usize],
-                    pixels.as_raw(),
-                );
-                ui.ctx()
-                    .load_texture("working image", data, TextureOptions::LINEAR)
-            })
+            .get_or_insert_with(|| image_texture(ui.ctx(), &img))
             .id();
         let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let pad = area.shrink(22.);
         let fit = (pad.width() / size.x)
             .min(pad.height() / size.y)
             .clamp(0.001, 1.);
-        if response.hovered() && self.stroke.is_empty() {
+        if response.hovered() && self.stroke.is_empty() && self.moving_text.is_none() {
             let delta = ui.input(|i| i.smooth_scroll_delta.y);
             if delta != 0. {
                 let next = (self.zoom * (delta * 0.003).exp()).clamp(1., 16.);
@@ -164,7 +180,7 @@ impl App {
         let scale = fit * self.zoom;
         let pan = response.dragged_by(PointerButton::Secondary)
             || response.dragged_by(PointerButton::Middle);
-        if pan {
+        if pan && self.moving_text.is_none() {
             self.pan += response.drag_delta()
         }
         let bound = ((size * scale - pad.size()) * 0.5).max(Vec2::ZERO);
@@ -195,7 +211,85 @@ impl App {
                 CursorIcon::Crosshair
             });
         }
+        let (down, pressed, released, origin) = ui.input(|i| {
+            (
+                i.pointer.primary_down(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_released(),
+                i.pointer.press_origin(),
+            )
+        });
         if self.tool == Tool::Text {
+            if self.draft.is_some()
+                || self.settings_open
+                || ui.input(|i| i.key_pressed(Key::Escape) || !i.focused)
+            {
+                self.moving_text = None;
+                return;
+            }
+            let painter = p.with_clip_rect(area.intersect(rect));
+            let widget = |r: Rect| Rect::from_min_max(to_ui(r.min), to_ui(r.max));
+            if pressed
+                && response.contains_pointer()
+                && let Some(q) = origin.or(pos)
+                && rect.contains(q)
+                && let Some((index, bounds)) = doc.hit_label(to_img(q))
+            {
+                self.moving_text = Some(TextDrag {
+                    index,
+                    bounds,
+                    grab: to_img(q) - bounds.min,
+                    erased: image_texture(ui.ctx(), &doc.label_patch(index, None)),
+                    preview: None,
+                });
+            }
+            if let Some(drag) = &mut self.moving_text {
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                let Some(q) = ui.input(|i| i.pointer.interact_pos()) else {
+                    self.moving_text = None;
+                    return;
+                };
+                let target = (to_img(q) - drag.grab)
+                    .clamp(Pos2::ZERO, (size - drag.bounds.size()).to_pos2());
+                let dest = (target.x.round() as u32, target.y.round() as u32);
+                let moved = pos2(dest.0 as f32, dest.1 as f32);
+                let dest_rect = widget(Rect::from_min_size(moved, drag.bounds.size()));
+                if moved != drag.bounds.min {
+                    let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
+                    painter.image(drag.erased.id(), widget(drag.bounds), uv, Color32::WHITE);
+                    if drag.preview.as_ref().map(|p| p.0) != Some(dest) {
+                        drag.preview = Some((
+                            dest,
+                            image_texture(ui.ctx(), &doc.label_patch(drag.index, Some(dest))),
+                        ));
+                    }
+                    painter.image(
+                        drag.preview.as_ref().unwrap().1.id(),
+                        dest_rect,
+                        uv,
+                        Color32::WHITE,
+                    );
+                }
+                label_outline(&painter, dest_rect);
+                if released || !down {
+                    let index = drag.index;
+                    self.moving_text = None;
+                    if released && self.doc.as_mut().unwrap().move_label(index, dest) {
+                        self.invalidate();
+                    }
+                    ui.ctx().request_repaint();
+                }
+                return;
+            }
+            if !pan
+                && let Some(q) = response.hover_pos()
+                && rect.contains(q)
+                && let Some((_, bounds)) = doc.hit_label(to_img(q))
+            {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+                label_outline(&painter, widget(bounds));
+                return;
+            }
             if response.clicked_by(PointerButton::Primary)
                 && let Some(q) = pos
                 && rect.contains(q)
@@ -208,14 +302,6 @@ impl App {
             }
             return;
         }
-        let (down, pressed, released, origin) = ui.input(|i| {
-            (
-                i.pointer.primary_down(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_released(),
-                i.pointer.press_origin(),
-            )
-        });
         if pressed
             && response.contains_pointer()
             && let Some(q) = origin.or(pos)
@@ -274,8 +360,10 @@ impl App {
                 || (bounds.width() >= 2. && bounds.height() >= 2.)
                 || (tool == Tool::Arrow && bounds.size().length() > 2.)
             {
-                let out = edit::apply(&img, tool, &self.stroke, width, color);
-                self.doc.as_mut().unwrap().replace(out);
+                self.doc
+                    .as_mut()
+                    .unwrap()
+                    .draw(tool, &self.stroke, width, color);
                 if tool == Tool::Crop {
                     self.fit()
                 }
@@ -296,9 +384,15 @@ impl App {
         let mut apply = false;
         let modal = Modal::new(Id::unique("type")).show(ctx, |ui| {
             ui.set_width(420.);
-            ui.heading(if new { "Text to image" } else { "Add text" });
+            ui.heading(if new {
+                "Text to image"
+            } else {
+                "New text label"
+            });
             if new {
                 ui.weak("Create a new image with black text on white.");
+            } else {
+                ui.weak("After adding text, drag it on the image to position it.");
             }
             ui.add_space(6.);
             let text = ui.add_sized(
@@ -334,15 +428,12 @@ impl App {
         if apply && !draft.text.trim().is_empty() {
             let result = if let Some(point) = draft.point {
                 let Some(doc) = self.doc.as_mut() else { return };
-                let mut next = (*doc.image).clone();
-                native::label(
-                    &mut next,
+                doc.add_label(
                     point,
                     &draft.text,
                     self.font,
                     SWATCHES[self.swatch].to_array(),
                 )
-                .map(|_| doc.replace(next))
             } else {
                 native::text_card(&draft.text, self.font).map(|img| self.load(img))
             };

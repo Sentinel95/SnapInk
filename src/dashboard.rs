@@ -1,9 +1,10 @@
 use super::*;
-use crate::recent::Capture;
+use crate::{recent::Capture, viewer::Target};
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy)]
 enum Confirm {
+    Choose(u64),
     Clear(u64),
     Replace(u64, bool),
 }
@@ -11,7 +12,7 @@ enum Confirm {
 #[derive(Default)]
 pub(super) struct Dashboard {
     pub shown: bool,
-    selected: Option<u64>,
+    pub(super) selected: Option<u64>,
     scroll_to_newest: bool,
     thumbs: HashMap<u64, TextureHandle>,
     preview: Option<(u64, TextureHandle)>,
@@ -75,10 +76,58 @@ fn paint_image(ui: &Ui, tex: &TextureHandle, area: Rect) {
         .rect_stroke(rect, 0, Stroke::new(1., edge(ui)), StrokeKind::Outside);
 }
 
+#[derive(Clone, Copy)]
+enum Command {
+    Choose,
+    Open(Target),
+    Edit,
+    Original,
+    Copy,
+    Read,
+    Remove,
+}
+
+fn capture_menu(resp: &Response, id: u64, preview: bool, editing: bool) -> Option<Command> {
+    let mut action = None;
+    // Scrolling and new captures can change row indices while a menu is open.
+    Popup::context_menu(resp)
+        .id(Id::unique(("capture menu", id, preview)))
+        .show(|ui| {
+            ui.set_min_width(188.);
+            ui.spacing_mut().interact_size.y = 30.;
+            let mut item = |ui: &mut Ui, title: &str, command| {
+                if ui.button(title).clicked() {
+                    action = Some(command);
+                    ui.close();
+                }
+            };
+            item(ui, "Open in default viewer", Command::Open(Target::Default));
+            item(ui, "Open with...", Command::Choose);
+            ui.separator();
+            if editing {
+                item(ui, "Resume editing", Command::Edit);
+                item(ui, "Edit original...", Command::Original);
+            } else {
+                item(ui, "Edit capture", Command::Edit);
+            }
+            item(ui, "Copy image", Command::Copy);
+            item(ui, "Extract text (OCR)", Command::Read);
+            ui.separator();
+            item(ui, "Remove from history", Command::Remove);
+        });
+    action
+}
+
 impl App {
     pub(super) fn edit_capture(&mut self, image: Arc<RgbaImage>, read: bool, ctx: &Context) {
         self.dashboard.close();
         self.settings_open = false;
+        self.editing_id = self
+            .recent
+            .snapshot()
+            .iter()
+            .find(|s| Arc::ptr_eq(&s.image, &image))
+            .map(|s| s.id);
         self.doc = Some(Document::from_capture(image));
         self.draft = None;
         self.invalidate();
@@ -106,6 +155,11 @@ impl App {
             return;
         };
         let (title, hint, button) = match action {
+            Confirm::Choose(_) => (
+                "Open with",
+                "Open a temporary PNG of the original capture. Your default app stays the same.",
+                "",
+            ),
             Confirm::Clear(_) => (
                 "Clear recent captures?",
                 "Remove these originals from Dashboard. Your editor and clipboard will stay as they are.",
@@ -118,22 +172,53 @@ impl App {
             ),
         };
         let mut accept = false;
+        let mut target = Target::Default;
         let mut cancel = false;
         let modal = Modal::new(Id::unique("dashboard prompt")).show(ctx, |ui| {
             ui.set_width(365.);
             ui.heading(title);
             ui.label(hint);
             ui.add_space(8.);
+            let choosing = matches!(action, Confirm::Choose(_));
+            if choosing {
+                if self.viewer.apps.is_empty() {
+                    ui.weak("Windows did not list any other PNG viewers.");
+                }
+                ScrollArea::vertical()
+                    .max_height((ctx.content_rect().height() - 225.).clamp(98., 320.))
+                    .show(ui, |ui| {
+                        for (index, (name, _)) in self.viewer.apps.iter().enumerate() {
+                            if ui
+                                .add_sized([ui.available_width(), 34.], Button::new(name))
+                                .clicked()
+                            {
+                                target = Target::App(index);
+                                accept = true;
+                            }
+                        }
+                    });
+                ui.add_space(8.);
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                accept = primary(ui, button, vec2(90., 32.)).clicked();
+                if choosing {
+                    accept |= primary(ui, "Use default viewer", vec2(150., 32.)).clicked();
+                } else {
+                    accept = primary(ui, button, vec2(90., 32.)).clicked();
+                }
                 cancel = quiet(ui, "Cancel").clicked();
             });
         });
         if accept {
             self.dashboard.confirm = None;
             match action {
+                Confirm::Choose(id) => {
+                    if let Some(shot) = shots.iter().find(|s| s.id == id) {
+                        self.status = self.viewer.open(self.hwnd, shot, target);
+                    }
+                }
                 Confirm::Clear(id) => {
                     self.recent.clear_through(id);
+                    self.viewer.retain(|key| key > id);
                     self.dashboard.close();
                     self.dashboard.shown = self.recent.len() > 0;
                     self.status = "Recent captures cleared".into();
@@ -168,12 +253,18 @@ impl App {
         let keys = !self.settings_open
             && self.draft.is_none()
             && !dash.confirming()
+            && !Popup::is_any_open(&ctx)
             && !ctx.egui_wants_keyboard_input();
-        let mut edit = keys && ctx.input(|i| i.key_pressed(Key::Enter));
-        let mut copy = keys
+        let mut command = None;
+        if keys && ctx.input(|i| i.key_pressed(Key::Enter)) {
+            command = Some(Command::Edit);
+        } else if keys
             && ctx.input(|i| {
                 i.events.contains(&Event::Copy) || (i.modifiers.ctrl && i.key_pressed(Key::C))
-            });
+            })
+        {
+            command = Some(Command::Copy);
+        }
         if keys && self.doc.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             dash.close();
             ctx.request_repaint();
@@ -204,9 +295,16 @@ impl App {
                             continue;
                         }
                         let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-                        if resp.clicked() {
+                        let editing = self.editing_id == Some(shot.id);
+                        if resp.clicked() || resp.secondary_clicked() {
                             dash.selected = Some(shot.id);
-                            edit |= resp.double_clicked();
+                            if resp.double_clicked() {
+                                command = Some(Command::Edit);
+                            }
+                        }
+                        if let Some(action) = capture_menu(&resp, shot.id, false, editing) {
+                            dash.selected = Some(shot.id);
+                            command = Some(action);
                         }
                         let selected = dash.selected == Some(shot.id);
                         if selected || resp.hovered() {
@@ -242,7 +340,11 @@ impl App {
                         ui.painter().text(
                             row.min + vec2(100., 47.),
                             Align2::LEFT_CENTER,
-                            shot.clock(),
+                            if editing {
+                                format!("{}   Editing", shot.clock())
+                            } else {
+                                shot.clock()
+                            },
                             FontId::proportional(13.),
                             ui.visuals().weak_text_color(),
                         );
@@ -253,8 +355,7 @@ impl App {
             .iter()
             .find(|s| Some(s.id) == dash.selected)
             .unwrap_or(first);
-        let mut remove = false;
-        let mut read = false;
+        let editing = self.editing_id == Some(shot.id);
         Frame::NONE.inner_margin(18).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
@@ -269,189 +370,104 @@ impl App {
                     shot.image.height()
                 ));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    remove = quiet(ui, "Remove")
+                    if quiet(ui, "Remove")
                         .on_hover_text("Remove this original from Dashboard")
-                        .clicked();
+                        .clicked()
+                    {
+                        command = Some(Command::Remove);
+                    }
                 });
             });
-            let (area, _) = ui.allocate_exact_size(
+            let (area, preview) = ui.allocate_exact_size(
                 vec2(ui.available_width(), (ui.available_height() - 60.).max(40.)),
-                Sense::hover(),
+                Sense::click(),
             );
+            if let Some(action) = capture_menu(&preview, shot.id, true, editing) {
+                command = Some(action);
+            }
             if dash.preview.as_ref().map(|p| p.0) != Some(shot.id) {
                 dash.preview = Some((shot.id, texture(&ctx, shot, 1600)));
             }
             paint_image(ui, &dash.preview.as_ref().unwrap().1, area.shrink(10.));
             ui.add_space(5.);
             ui.horizontal(|ui| {
-                edit |= primary(ui, "Edit capture", vec2(120., 35.))
-                    .on_hover_text("Open original in the editor   Enter")
-                    .clicked();
-                copy |= ui
+                if primary(
+                    ui,
+                    if editing {
+                        "Resume editing"
+                    } else {
+                        "Edit capture"
+                    },
+                    vec2(133., 35.),
+                )
+                .on_hover_text(if editing {
+                    "Continue your current edit   Enter"
+                } else {
+                    "Open original in the editor   Enter"
+                })
+                .clicked()
+                {
+                    command = Some(Command::Edit);
+                }
+                if ui
+                    .button("Open in viewer")
+                    .on_hover_text("Open a temporary PNG of the original in your default viewer")
+                    .clicked()
+                {
+                    command = Some(Command::Open(Target::Default));
+                }
+                if ui
                     .button("Copy image")
                     .on_hover_text("Copy original   Ctrl+C")
-                    .clicked();
-                read = ui
+                    .clicked()
+                {
+                    command = Some(Command::Copy);
+                }
+                if ui
                     .button("OCR")
                     .on_hover_text("Open in editor and read text")
-                    .clicked();
+                    .clicked()
+                {
+                    command = Some(Command::Read);
+                }
             });
         });
-        if remove {
-            self.recent.remove(shot.id);
-            dash.thumbs.remove(&shot.id);
-            dash.preview = None;
-            if self.recent.len() == 0 {
-                dash.close();
+        match command {
+            Some(Command::Choose) => {
+                self.viewer.refresh();
+                dash.confirm = Some(Confirm::Choose(shot.id));
             }
-            self.status = "Capture removed".into();
-        } else if edit || read {
-            self.request_edit(shot, read, &ctx);
-        } else if copy {
-            self.status = match output::copy(output::Content::Image(&shot.image)) {
-                Ok(()) => "Original image copied".into(),
-                Err(e) => e,
-            };
+            Some(Command::Open(target)) => {
+                self.status = self.viewer.open(self.hwnd, shot, target);
+            }
+            Some(Command::Edit) if editing => {
+                dash.close();
+                ctx.request_repaint();
+            }
+            Some(Command::Edit | Command::Original) => self.request_edit(shot, false, &ctx),
+            Some(Command::Read) => self.request_edit(shot, true, &ctx),
+            Some(Command::Copy) => {
+                self.status = match output::copy(output::Content::Image(&shot.image)) {
+                    Ok(()) => "Original image copied".into(),
+                    Err(e) => e,
+                };
+            }
+            Some(Command::Remove) => {
+                self.recent.remove(shot.id);
+                self.viewer.retain(|id| id != shot.id);
+                dash.thumbs.remove(&shot.id);
+                dash.preview = None;
+                if self.recent.len() == 0 {
+                    dash.close();
+                }
+                self.status = "Capture removed".into();
+            }
+            None => {}
         }
         self.confirm_dashboard(&ctx, &shots);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use capture::Event as Notice;
-    struct Session {
-        ctx: Context,
-        app: App,
-        events: mpsc::Sender<Notice>,
-    }
-    impl Session {
-        fn new() -> Self {
-            let ctx = Context::default();
-            install(&ctx);
-            let (events, rx) = mpsc::channel();
-            let app = App::with_events(0, Prefs::default(), recent::Recent::default(), rx);
-            Self { ctx, app, events }
-        }
-        fn shot(&mut self, pixel: u8, background: bool, ocr: bool) {
-            let image = Arc::new(RgbaImage::from_pixel(
-                1800,
-                900,
-                image::Rgba([pixel, 30, 25, 255]),
-            ));
-            let id = self.app.recent.add(image, Mode::Free, ocr);
-            self.events.send(Notice::Recent { id, background }).unwrap();
-            self.app.process_events(&self.ctx);
-        }
-        fn frame(&mut self, events: Vec<Event>) -> FullOutput {
-            let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(790., 490.))),
-                events,
-                ..Default::default()
-            };
-            self.ctx.run_ui(input, |ui| self.app.render(ui))
-        }
-        fn gesture(&mut self, from: Pos2, to: Pos2) {
-            self.frame(vec![Event::PointerMoved(from)]);
-            for (pos, pressed) in [(from, true), (to, false)] {
-                self.frame(vec![
-                    Event::PointerMoved(pos),
-                    Event::PointerButton {
-                        pos,
-                        button: PointerButton::Primary,
-                        pressed,
-                        modifiers: Modifiers::NONE,
-                    },
-                ]);
-            }
-        }
-        fn click(&mut self, label: &str) {
-            self.frame(vec![]);
-            let output = self.frame(vec![]);
-            let point = output
-                .shapes
-                .iter()
-                .find_map(|shape| match &shape.shape {
-                    Shape::Text(t) if t.galley.text() == label => {
-                        Some(t.visual_bounding_rect().center())
-                    }
-                    _ => None,
-                })
-                .unwrap_or_else(|| panic!("Missing button {label}"));
-            assert!(point.x < 790. && point.y < 490.);
-            self.gesture(point, point);
-        }
-    }
-    #[test]
-    fn select_original_edit_and_resume_after_tray_capture() {
-        let mut s = Session::new();
-        s.shot(50, true, false);
-        s.shot(100, true, true);
-        assert_eq!(s.app.dashboard.selected, Some(2));
-        s.click("Free capture  OCR");
-        s.click("Edit capture");
-        assert!(!s.app.dashboard.shown);
-        let doc = s.app.doc.as_ref().unwrap();
-        assert_eq!(doc.image.dimensions(), (1800, 900));
-        assert_eq!(doc.image[(0, 0)][0], 100);
-        // At minimum window size the toolbar has icons without text.
-        s.frame(vec![]);
-        let blackout = pos2(206., 123.);
-        s.gesture(blackout, blackout);
-        assert_eq!(s.app.tool, Tool::Blackout);
-        s.gesture(pos2(350., 270.), pos2(420., 330.));
-        let doc = s.app.doc.as_ref().unwrap();
-        assert!(doc.can_undo());
-        assert_eq!(doc.image[(900, 450)][0], 0);
-        assert_eq!(s.app.recent.snapshot()[0].image[(900, 450)][0], 100);
-        s.shot(150, false, false);
-        assert!(!s.app.dashboard.shown);
-        s.shot(200, true, false);
-        assert!(s.app.dashboard.shown);
-        s.click("Edit capture");
-        assert!(s.app.dashboard.confirming());
-        s.click("Cancel");
-        s.click("Back to editor");
-        assert!(!s.app.dashboard.shown);
-        assert_eq!(s.app.doc.as_ref().unwrap().image[(900, 450)][0], 0);
-        s.click("Undo");
-        assert_eq!(s.app.doc.as_ref().unwrap().image[(900, 450)][0], 100);
-    }
-    #[test]
-    fn new_capture_cancels_stale_prompt_and_replace_opens_latest() {
-        let mut s = Session::new();
-        s.app.load(RgbaImage::new(50, 50));
-        s.app.doc.as_mut().unwrap().replace(RgbaImage::new(10, 10));
-        s.shot(10, true, false);
-        s.click("Edit capture");
-        assert!(s.app.dashboard.confirming());
-        s.shot(20, true, false);
-        assert!(!s.app.dashboard.confirming());
-        assert_eq!(s.app.doc.as_ref().unwrap().image.dimensions(), (10, 10));
-        s.click("Edit capture");
-        s.click("Replace");
-        assert!(!s.app.dashboard.shown);
-        let doc = s.app.doc.as_ref().unwrap();
-        assert_eq!(doc.image[(0, 0)][0], 20);
-        assert!(!doc.can_undo());
-    }
-    #[test]
-    fn older_shot_remove_and_clear_using_dashboard_buttons() {
-        let mut s = Session::new();
-        s.shot(1, true, true);
-        s.shot(2, true, false);
-        s.click("Free capture  OCR");
-        assert_eq!(s.app.dashboard.selected, Some(1));
-        s.click("Remove");
-        assert_eq!(s.app.recent.snapshot()[0].id, 2);
-        assert_eq!(s.app.recent.len(), 1);
-        s.click("Clear");
-        assert!(s.app.dashboard.confirming());
-        s.click("Clear captures");
-        assert!(!s.app.dashboard.shown);
-        assert_eq!(s.app.recent.len(), 0);
-        assert!(s.app.dashboard.thumbs.is_empty());
-        assert!(s.app.dashboard.preview.is_none());
-    }
-}
+#[path = "dashboard_tests.rs"]
+mod tests;

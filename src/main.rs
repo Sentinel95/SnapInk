@@ -12,6 +12,7 @@ mod settings;
 mod style;
 mod tray;
 mod view;
+mod viewer;
 use capture::Action;
 use settings::{Mode, Output, Prefs, Shortcut};
 
@@ -81,6 +82,8 @@ struct App {
     events: Receiver<capture::Event>,
     recent: recent::Recent,
     dashboard: dashboard::Dashboard,
+    viewer: viewer::Viewer,
+    editing_id: Option<u64>,
     doc: Option<Document>,
     texture: Option<TextureHandle>,
     tool: Tool,
@@ -88,6 +91,7 @@ struct App {
     width: i32,
     font: i32,
     stroke: Vec<Pos2>,
+    moving_text: Option<view::TextDrag>,
     zoom: f32,
     pan: Vec2,
     draft: Option<Draft>,
@@ -153,6 +157,8 @@ impl App {
             pending_keys: prefs.shortcuts,
             startup: false,
             feedback: String::new(),
+            viewer: viewer::Viewer::default(),
+            editing_id: None,
             doc: None,
             texture: None,
             tool: Tool::Arrow,
@@ -160,6 +166,7 @@ impl App {
             width: 4,
             font: 32,
             stroke: vec![],
+            moving_text: None,
             zoom: 1.,
             pan: Vec2::ZERO,
             draft: None,
@@ -172,6 +179,7 @@ impl App {
         self.pan = Vec2::ZERO;
     }
     fn invalidate(&mut self) {
+        self.moving_text = None;
         self.stroke.clear();
         self.texture = None;
         self.ocr = None;
@@ -193,6 +201,7 @@ impl App {
             }
         }
         self.dashboard.close();
+        self.editing_id = None;
         self.doc = Some(Document::new(img));
         self.draft = None;
         self.invalidate();
@@ -339,6 +348,11 @@ impl App {
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
                 capture::Event::Recent { id, background } => {
+                    if self.dashboard.shown {
+                        Popup::close_all(ctx);
+                    }
+                    let shots = self.recent.snapshot();
+                    self.viewer.retain(|id| shots.iter().any(|s| s.id == id));
                     self.dashboard.arrived(id, background || self.doc.is_none());
                     self.status.clear();
                 }
@@ -369,12 +383,24 @@ impl App {
             && self.tray
             && capture::hide(self.worker, self.hwnd)
         {
+            Popup::close_all(ctx);
+            self.moving_text = None;
             self.settings_open = false;
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
     }
     fn input(&mut self, ctx: &Context) {
-        if self.settings_open || self.draft.is_some() || self.dashboard.confirming() {
+        if self.moving_text.is_some() {
+            if self.dashboard.shown || ctx.input(|i| !i.focused || i.key_pressed(Key::Escape)) {
+                self.moving_text = None;
+            }
+            return;
+        }
+        if self.settings_open
+            || self.draft.is_some()
+            || self.dashboard.confirming()
+            || Popup::is_any_open(ctx)
+        {
             return;
         }
         if let Some(file) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
@@ -482,8 +508,7 @@ impl App {
                     if self.doc.is_some() {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if self.dashboard.shown {
-                                if ui
-                                    .button("Back to editor")
+                                if primary(ui, "Back to editor", vec2(130., 33.))
                                     .on_hover_text("Resume the current edit   Esc")
                                     .clicked()
                                 {
@@ -530,6 +555,7 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 3.;
                     for tool in Tool::ALL {
                         if tool_button(ui, tool, self.tool == tool, wide) {
+                            self.moving_text = None;
                             self.tool = tool;
                             self.stroke.clear();
                             if tool == Tool::Highlight {
@@ -574,18 +600,10 @@ impl App {
                             .as_ref()
                             .map(|d| (d.can_undo(), d.can_redo()))
                             .unwrap_or_default();
-                        if ui
-                            .add_enabled(redo, Button::new("Redo").frame_when_inactive(false))
-                            .on_hover_text("Ctrl+Y")
-                            .clicked()
-                        {
+                        if history_button(ui, true, redo) {
                             self.history(true)
                         }
-                        if ui
-                            .add_enabled(undo, Button::new("Undo").frame_when_inactive(false))
-                            .on_hover_text("Ctrl+Z")
-                            .clicked()
-                        {
+                        if history_button(ui, false, undo) {
                             self.history(false)
                         }
                     });
@@ -621,7 +639,11 @@ impl App {
                     let info = if !self.status.is_empty() {
                         self.status.as_str()
                     } else if self.dashboard.shown {
-                        "Originals stay in memory until removed or SnapInk exits."
+                        "Right-click a capture or its preview for more options."
+                    } else if self.moving_text.is_some() {
+                        "Release to place text    /    Esc to cancel"
+                    } else if self.doc.is_some() && self.tool == Tool::Text {
+                        "Click to add text    /    Drag a label to move it"
                     } else if self.worker != 0 && self.active.contains(&false) {
                         "Shortcut unavailable. Open Settings to choose another."
                     } else if self.doc.is_some() {
