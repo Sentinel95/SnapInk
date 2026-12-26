@@ -600,6 +600,15 @@ fn select(
         if window.is_null() {
             return Err("Cannot open selection overlay.".into());
         }
+        // Opt out of the Shell's full-screen detection before the first show.
+        // Otherwise Windows can briefly enable Do Not Disturb during selection.
+        let non_rude = w!("NonRudeHWND");
+        if SetPropW(window, non_rude, 1usize as HANDLE) == 0 {
+            DestroyWindow(window);
+            return Err("Cannot prepare the selection overlay.".into());
+        }
+        #[cfg(test)]
+        assert_eq!(GetPropW(window, non_rude) as usize, 1);
         ShowWindow(window, SW_SHOW);
         SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
         SetForegroundWindow(window);
@@ -759,6 +768,8 @@ fn select(
         }
         ReleaseCapture();
         KillTimer(window, 1);
+        ShowWindow(window, SW_HIDE);
+        RemovePropW(window, non_rude);
         DestroyWindow(window);
         DeleteObject(font);
         Ok(result)
