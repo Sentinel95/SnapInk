@@ -1,6 +1,18 @@
 # SnapInk 0.6.0
 
-SnapInk is an offline screenshot editor for Windows 11 x64, written in Rust. Capture a region, a window or the entire desktop. Copy an image or extract text with Windows OCR, then reopen the original from the tray to edit it.
+SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR. This branch adds a macOS port for Apple silicon alongside the existing Windows app.
+
+## Test and build on a Mac
+
+The deployment target is macOS 13 Ventura or later on Apple silicon. This source package needs native testing before release. No Developer ID certificate or Apple notarization is included.
+
+1. Install Apple's Xcode Command Line Tools and stable Rust for Apple silicon from [rustup.rs](https://rustup.rs/). The first build needs internet access to download the locked dependencies.
+2. Double-click **Build SnapInk.command**, or run `bash macos/build.sh` from the extracted project directory in Terminal. Run this from your desktop with other copies of SnapInk closed. The native test briefly opens a window and registers Control+Option+Shift+F7 and F8 in sequence.
+3. The script runs the AppKit integration checks and Rust tests before building the app. It verifies the arm64 binary, deployment target, local signature, launch and disk image. On success, find `dist/SnapInk-v0.6.0-macOS-arm64.dmg` and drag SnapInk into Applications.
+
+Read [the Mac guide](macos/ReadMe.txt) for shortcuts, screen recording access and menu bar behavior. Use the [manual checklist](macos/Checks.md) to verify captures and sign-in on the target computer.
+
+The remaining sections describe the Windows version.
 
 ## Run on Windows
 

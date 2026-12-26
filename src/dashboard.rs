@@ -182,7 +182,7 @@ impl App {
             let choosing = matches!(action, Confirm::Choose(_));
             if choosing {
                 if self.viewer.apps.is_empty() {
-                    ui.weak("Windows did not list any other PNG viewers.");
+                    ui.weak("The system did not list any other PNG viewers.");
                 }
                 ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 225.).clamp(98., 320.))
@@ -260,7 +260,7 @@ impl App {
             command = Some(Command::Edit);
         } else if keys
             && ctx.input(|i| {
-                i.events.contains(&Event::Copy) || (i.modifiers.ctrl && i.key_pressed(Key::C))
+                i.events.contains(&Event::Copy) || (i.modifiers.command && i.key_pressed(Key::C))
             })
         {
             command = Some(Command::Copy);
@@ -418,7 +418,7 @@ impl App {
                 }
                 if ui
                     .button("Copy image")
-                    .on_hover_text("Copy original   Ctrl+C")
+                    .on_hover_text(platform_hint!("Copy original   Ctrl+C"))
                     .clicked()
                 {
                     command = Some(Command::Copy);

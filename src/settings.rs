@@ -1,10 +1,8 @@
 use serde::{Deserialize, Serialize};
-use std::{
-    env, fs, io,
-    os::windows::ffi::OsStrExt,
-    path::{Path, PathBuf},
-    ptr::null_mut,
-};
+use std::{env, fs, io, path::PathBuf};
+#[cfg(windows)]
+use std::{os::windows::ffi::OsStrExt, path::Path, ptr::null_mut};
+#[cfg(windows)]
 use windows_sys::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
@@ -67,6 +65,7 @@ impl Area {
             && self.x.checked_add(self.w).is_some()
             && self.y.checked_add(self.h).is_some()
     }
+    #[cfg(windows)]
     pub fn inside(self, outer: Self) -> bool {
         self.valid()
             && outer.valid()
@@ -75,6 +74,7 @@ impl Area {
             && self.x + self.w <= outer.x + outer.w
             && self.y + self.h <= outer.y + outer.h
     }
+    #[cfg(windows)]
     pub fn contains(self, (x, y): (i32, i32)) -> bool {
         self.valid()
             && (self.x..self.x + self.w).contains(&x)
@@ -82,6 +82,20 @@ impl Area {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub const MODS: [(u32, &str); 10] = [
+    (6, "Ctrl + Shift"),
+    (3, "Ctrl + Option"),
+    (5, "Option + Shift"),
+    (7, "Ctrl + Option + Shift"),
+    (9, "Cmd + Option"),
+    (10, "Cmd + Ctrl"),
+    (12, "Cmd + Shift"),
+    (2, "Ctrl"),
+    (1, "Option"),
+    (0, "None"),
+];
+#[cfg(windows)]
 pub const MODS: [(u32, &str); 8] = [
     (MOD_CONTROL | MOD_SHIFT, "Ctrl + Shift"),
     (MOD_CONTROL | MOD_ALT, "Ctrl + Alt"),
@@ -96,7 +110,7 @@ pub fn keys() -> impl Iterator<Item = u32> {
     (0x30..=0x39)
         .chain(0x41..=0x5a)
         .chain(0x70..=0x7a)
-        .chain(std::iter::once(0x2c))
+        .chain(cfg!(windows).then_some(0x2c))
 }
 pub fn key_name(vk: u32) -> String {
     match vk {
@@ -143,15 +157,18 @@ impl Default for Prefs {
             mode: Mode::Free,
             fixed: None,
             output: [Output::Preview, Output::Clipboard],
-            shortcuts: [0x34, 0x35].map(|key| Shortcut {
-                mods: MOD_CONTROL | MOD_SHIFT,
-                key,
-            }),
+            shortcuts: [0x34, 0x35].map(|key| Shortcut { mods: 6, key }),
         }
     }
 }
 impl Prefs {
     fn path() -> io::Result<PathBuf> {
+        #[cfg(target_os = "macos")]
+        let root = PathBuf::from(
+            env::var_os("HOME").ok_or(io::Error::other("Home directory unavailable"))?,
+        )
+        .join("Library/Application Support");
+        #[cfg(windows)]
         let root =
             env::var_os("LOCALAPPDATA").ok_or(io::Error::other("Local app data unavailable"))?;
         Ok(PathBuf::from(root).join("SnapInk").join("settings.json"))
@@ -177,13 +194,16 @@ impl Prefs {
     }
 }
 
+#[cfg(windows)]
 const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+#[cfg(windows)]
 fn command(path: &Path) -> Vec<u16> {
     std::iter::once(34)
         .chain(path.as_os_str().encode_wide())
         .chain("\" --tray\0".encode_utf16())
         .collect()
 }
+#[cfg(windows)]
 pub fn startup() -> io::Result<bool> {
     let mut buf = vec![0u16; 32768];
     let mut len = (buf.len() * 2) as u32;
@@ -204,6 +224,7 @@ pub fn startup() -> io::Result<bool> {
         _ => Err(io::Error::from_raw_os_error(code as i32)),
     }
 }
+#[cfg(windows)]
 pub fn set_startup(enabled: bool) -> io::Result<()> {
     let data = command(&env::current_exe()?);
     let code = unsafe {
@@ -227,6 +248,8 @@ pub fn set_startup(enabled: bool) -> io::Result<()> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub use crate::macos::{set_startup, startup};
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,7 +258,14 @@ mod tests {
         let prior = r#"{"mode":"Window","fixed":null,"shortcuts":[{"mods":3,"key":71},{"mods":6,"key":53}]}"#;
         let mut p: Prefs = serde_json::from_str(prior).unwrap();
         assert_eq!(p.mode, Mode::Window);
-        assert_eq!(p.shortcuts[0].label(), "Ctrl + Alt + G");
+        assert_eq!(
+            p.shortcuts[0].label(),
+            if cfg!(windows) {
+                "Ctrl + Alt + G"
+            } else {
+                "Ctrl + Option + G"
+            }
+        );
         assert_eq!(p.output, [Output::Preview, Output::Clipboard]);
         p.output = [Output::Clipboard, Output::Preview];
         let saved = serde_json::to_vec(&p).unwrap();
@@ -266,6 +296,7 @@ mod tests {
         assert!(!Shortcut { mods: 0, key: 0x7b }.valid());
     }
     #[test]
+    #[cfg(windows)]
     fn startup_path_is_quoted() {
         let args = command(Path::new(r"C:\My Tools\SnapInk.exe"));
         assert_eq!(

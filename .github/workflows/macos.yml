@@ -1,0 +1,42 @@
+name: SnapInk on Apple silicon
+on:
+  push:
+    branches: [macos/apple-silicon]
+permissions:
+  contents: read
+jobs:
+  mac:
+    if: github.repository == 'Sentinel95/SnapInk'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check macOS and SDK
+        run: |
+          sw_vers
+          test "$(uname -m)" = arm64
+          xcrun --show-sdk-version
+          rustc -V
+          clang -fobjc-arc -fblocks -fsyntax-only macos/Bridge.m
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: snapink-arm64-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Test, build and verify the signed disk image
+        run: bash macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnapInk-${{ matrix.os }}-arm64
+          path: dist/SnapInk-*-macOS-arm64.dmg
+          if-no-files-found: error

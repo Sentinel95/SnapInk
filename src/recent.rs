@@ -4,11 +4,13 @@ use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
 };
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 
 const LIMIT: usize = 12;
 const MAX_BYTES: usize = 192 * 1024 * 1024;
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetLocalTime(time: *mut SYSTEMTIME);
@@ -20,13 +22,13 @@ pub struct Capture {
     pub image: Arc<RgbaImage>,
     pub mode: Mode,
     pub ocr: bool,
-    time: SYSTEMTIME,
+    time: [u16; 3],
 }
 impl Capture {
     pub fn clock(&self) -> String {
         format!(
             "{:02}:{:02}:{:02}",
-            self.time.wHour, self.time.wMinute, self.time.wSecond
+            self.time[0], self.time[1], self.time[2]
         )
     }
 }
@@ -52,8 +54,14 @@ impl Store {
 pub struct Recent(Arc<Mutex<Store>>);
 impl Recent {
     pub fn add(&self, image: Arc<RgbaImage>, mode: Mode, ocr: bool) -> u64 {
-        let mut time = SYSTEMTIME::default();
-        unsafe { GetLocalTime(&mut time) };
+        #[cfg(windows)]
+        let time = {
+            let mut t = SYSTEMTIME::default();
+            unsafe { GetLocalTime(&mut t) };
+            [t.wHour, t.wMinute, t.wSecond]
+        };
+        #[cfg(target_os = "macos")]
+        let time = crate::macos::clock();
         let mut store = self.0.lock().unwrap();
         store.next += 1;
         let id = store.next;
