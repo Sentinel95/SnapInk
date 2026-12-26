@@ -111,6 +111,9 @@ struct App {
     dashboard: dashboard::Dashboard,
     viewer: viewer::Viewer,
     editing_id: Option<u64>,
+    direct_copy_id: Option<u64>,
+    #[cfg(test)]
+    copied_images: Vec<std::sync::Arc<RgbaImage>>,
     doc: Option<Document>,
     texture: Option<TextureHandle>,
     tool: Tool,
@@ -200,6 +203,9 @@ impl App {
             feedback: String::new(),
             viewer: viewer::Viewer::default(),
             editing_id: None,
+            direct_copy_id: None,
+            #[cfg(test)]
+            copied_images: Vec::new(),
             doc: None,
             texture: None,
             tool: Tool::Arrow,
@@ -220,6 +226,7 @@ impl App {
         self.pan = Vec2::ZERO;
     }
     fn invalidate(&mut self) {
+        self.direct_copy_id = None;
         self.moving_text = None;
         self.stroke.clear();
         self.texture = None;
@@ -294,12 +301,74 @@ impl App {
             Err(_) => self.status = "Copy an image first, then paste it here.".into(),
         }
     }
-    fn copy(&mut self) {
-        if let Some(doc) = &self.doc {
-            self.status = match output::copy(output::Content::Image(&doc.image)) {
-                Ok(()) => "Image copied".into(),
+    fn copy_pixels(&mut self, image: std::sync::Arc<RgbaImage>, success: &str) {
+        #[cfg(not(test))]
+        {
+            self.status = match output::copy(output::Content::Image(&image)) {
+                Ok(()) => success.into(),
                 Err(e) => e,
             };
+        }
+        #[cfg(test)]
+        {
+            self.copied_images.push(image);
+            self.status = success.into();
+        }
+    }
+    fn copy(&mut self) {
+        if let Some(doc) = &self.doc {
+            self.copy_pixels(doc.image.clone(), "Image copied");
+        }
+    }
+    fn image_shortcut(&mut self, ctx: &Context) {
+        // Consume Copy before egui can forward it to a selected label or OCR
+        // field and overwrite our image at the end of the same frame.
+        let copy = ctx.input_mut(|i| {
+            let before = i.events.len();
+            i.events.retain(|event| {
+                !matches!(event, Event::Copy)
+                    && !matches!(event, Event::Key { key: Key::C, pressed: true, modifiers, .. }
+                    if modifiers.command && !modifiers.alt && !modifiers.shift)
+            });
+            before != i.events.len()
+        });
+        // Direct capture leaves the previous document open. Repeated Copy
+        // targets the new capture until the user interacts with the editor.
+        if self.dashboard.shown
+            || ctx.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        Event::PointerButton { pressed: true, .. }
+                            | Event::Key { pressed: true, .. }
+                            | Event::Text(_)
+                            | Event::Paste(_)
+                            | Event::MouseWheel { .. }
+                    )
+                })
+            })
+        {
+            self.direct_copy_id = None;
+        }
+        if !copy {
+            return;
+        }
+        if self.dashboard.shown || self.direct_copy_id.is_some() {
+            let id = if self.dashboard.shown {
+                self.dashboard.selected
+            } else {
+                self.direct_copy_id
+            };
+            let shots = self.recent.snapshot();
+            if let Some(shot) = shots
+                .iter()
+                .find(|shot| Some(shot.id) == id)
+                .or_else(|| self.dashboard.shown.then(|| shots.first()).flatten())
+            {
+                self.copy_pixels(shot.image.clone(), "Original image copied");
+            }
+        } else {
+            self.copy();
         }
     }
     fn recognize(&mut self, ctx: &Context) {
@@ -403,6 +472,10 @@ impl App {
                     let shots = self.recent.snapshot();
                     self.viewer.retain(|id| shots.iter().any(|s| s.id == id));
                     self.dashboard.arrived(id, background || self.doc.is_none());
+                    self.direct_copy_id = (!self.dashboard.shown
+                        && self.prefs.output[0] == Output::Clipboard
+                        && shots.iter().any(|s| s.id == id && !s.ocr))
+                    .then_some(id);
                     self.status.clear();
                 }
                 capture::Event::Image(img, read) => {
@@ -456,6 +529,9 @@ impl App {
         {
             self.open(&file)
         }
+        if self.dashboard.shown || self.doc.is_some() {
+            self.image_shortcut(ctx);
+        }
         if ctx.egui_wants_keyboard_input() {
             return;
         }
@@ -483,9 +559,6 @@ impl App {
         }
         if key(Key::S) {
             self.choose(true)
-        }
-        if key(Key::C) || ctx.input(|i| i.events.contains(&Event::Copy)) {
-            self.copy()
         }
         if key(Key::Z) {
             self.history(ctx.input(|i| i.modifiers.shift))

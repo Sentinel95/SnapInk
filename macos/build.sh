@@ -26,6 +26,9 @@ xcrun clang -fobjc-arc -fblocks -Werror=unguarded-availability-new -Werror=objc-
     -framework AppKit -framework Vision -framework UniformTypeIdentifiers -framework Carbon -framework CoreGraphics -o "$work/NativeTests"
 "$work/NativeTests"
 cargo test --release --locked -- --test-threads=1
+if [[ "${GITHUB_ACTIONS:-}" == true && "${SNAPINK_TEST_PASTEBOARD:-}" == 1 ]]; then
+    cargo test --release --locked mac_copy_pasteboard_after_ocr_selection -- --ignored --test-threads=1
+fi
 
 echo "Native and Rust tests passed. Building the release."
 cargo build --release --locked --bin SnapInk
