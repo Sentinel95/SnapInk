@@ -2,9 +2,19 @@
 
 SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR. This branch adds a macOS port for Apple silicon alongside the existing Windows app.
 
-## Test and build on a Mac
+## Download for Mac
 
-The deployment target is macOS 13 Ventura or later on Apple silicon. This source package needs native testing before release. No Developer ID certificate or Apple notarization is included.
+SnapInk targets **macOS 13 Ventura or later on Apple silicon**.
+
+[Download SnapInk v0.6.0 for Mac (ZIP containing the DMG)](https://github.com/Sentinel95/SnapInk/actions/runs/51940397910/artifacts/17908518515). Sign in to GitHub to download the build. The link expires March 26, 2027. After that, use the build instructions below.
+
+Extract the ZIP, open the DMG and drag SnapInk into Applications. This build is ad hoc signed and has no Apple Developer ID or notarization. macOS may block it on first launch.
+
+The SHA-256 checksum of `SnapInk-v0.6.0-macOS-arm64.dmg` is `822d96cde1cb4ea04cf530a407c3d5efd709fd7ead72743fe3b60eb28b465f43`.
+
+[Tests on macOS 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/51940397910/job/160589397053) passed all 33 Rust tests and native checks for the menu, shortcuts, hiding and reopening, app selection, text rendering, Vision OCR and clipboard. The build script also verified the app launch and mounted disk image. Screen capture permissions and launch at login still need a manual check.
+
+## Test and build on a Mac
 
 1. Install Apple's Xcode Command Line Tools and stable Rust for Apple silicon from [rustup.rs](https://rustup.rs/). The first build needs internet access to download the locked dependencies.
 2. Double-click **Build SnapInk.command**, or run `bash macos/build.sh` from the extracted project directory in Terminal. Run this from your desktop with other copies of SnapInk closed. The native test briefly opens a window and registers Control+Option+Shift+F7 and F8 in sequence.

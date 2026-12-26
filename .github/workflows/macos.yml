@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [macos/apple-silicon]
+    paths: ['src/**', 'macos/**', 'Cargo.*', 'build.rs', 'Build SnapInk.command', 'assets/**']
 permissions:
   contents: read
 jobs:
@@ -11,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
