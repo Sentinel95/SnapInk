@@ -5,10 +5,11 @@ use std::{
     fs::{self, File},
     hash::{BuildHasher, RandomState},
     io::{BufWriter, Write},
-    os::windows::ffi::OsStrExt,
     path::PathBuf,
-    ptr::null,
 };
+#[cfg(windows)]
+use std::{os::windows::ffi::OsStrExt, ptr::null};
+#[cfg(windows)]
 use windows::{
     Win32::{
         System::Com::{CoTaskMemFree, IDataObject},
@@ -19,6 +20,7 @@ use windows::{
     },
     core::{PCWSTR, PWSTR, w},
 };
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
@@ -74,13 +76,21 @@ impl CopyFile {
 #[derive(Default)]
 pub struct Viewer {
     files: Vec<CopyFile>,
+    #[cfg(windows)]
     pub apps: Vec<(String, IAssocHandler)>,
+    #[cfg(target_os = "macos")]
+    pub apps: Vec<(String, PathBuf)>,
     #[cfg(test)]
     pub requests: Vec<(Target, PathBuf)>,
 }
 impl Viewer {
     // Use the registered PNG handlers, including packaged apps. Keep the COM objects
     // on the same UI thread and never change the user's default association.
+    #[cfg(target_os = "macos")]
+    pub fn refresh(&mut self) {
+        self.apps = crate::macos::viewers();
+    }
+    #[cfg(windows)]
     pub fn refresh(&mut self) {
         self.apps.clear();
         unsafe {
@@ -114,6 +124,8 @@ impl Viewer {
     }
 
     fn try_open(&mut self, owner: isize, shot: &Capture, target: Target) -> Result<String, String> {
+        #[cfg(all(target_os = "macos", not(test)))]
+        let _ = owner;
         let copy = CopyFile::create(shot)?;
         #[cfg(test)]
         if owner == 0 {
@@ -121,29 +133,44 @@ impl Viewer {
             self.files.push(copy);
             return Ok("Opened test copy".into());
         }
-        let wide: Vec<u16> = copy.path.as_os_str().encode_wide().chain([0]).collect();
-        match target {
-            Target::Default => {
-                let code = unsafe {
-                    ShellExecuteW(
-                        owner as HWND,
-                        w!("open").as_ptr(),
-                        wide.as_ptr(),
-                        null(),
-                        null(),
-                        SW_SHOWNORMAL,
-                    )
-                } as isize;
-                if code <= 32 {
-                    return Err(format!(
-                        "Cannot launch the default viewer (error {code}). Try Open with..."
-                    ));
-                }
+        #[cfg(target_os = "macos")]
+        {
+            let mut cmd = std::process::Command::new("/usr/bin/open");
+            if let Target::App(index) = target {
+                let (_, app) = self.apps.get(index).ok_or("That viewer is unavailable.")?;
+                cmd.arg("-a").arg(app);
             }
-            Target::App(index) => {
-                let (_, handler) = self.apps.get(index).ok_or("That viewer is unavailable.")?;
-                invoke(handler, PCWSTR(wide.as_ptr()))
-                    .map_err(|e| format!("Could not launch viewer. {e}"))?;
+            let status = cmd.arg(&copy.path).status().map_err(|e| e.to_string())?;
+            if !status.success() {
+                return Err("Could not open this capture. Try another viewer.".into());
+            }
+        }
+        #[cfg(windows)]
+        {
+            let wide: Vec<u16> = copy.path.as_os_str().encode_wide().chain([0]).collect();
+            match target {
+                Target::Default => {
+                    let code = unsafe {
+                        ShellExecuteW(
+                            owner as HWND,
+                            w!("open").as_ptr(),
+                            wide.as_ptr(),
+                            null(),
+                            null(),
+                            SW_SHOWNORMAL,
+                        )
+                    } as isize;
+                    if code <= 32 {
+                        return Err(format!(
+                            "Cannot launch the default viewer (error {code}). Try Open with..."
+                        ));
+                    }
+                }
+                Target::App(index) => {
+                    let (_, handler) = self.apps.get(index).ok_or("That viewer is unavailable.")?;
+                    invoke(handler, PCWSTR(wide.as_ptr()))
+                        .map_err(|e| format!("Could not launch viewer. {e}"))?;
+                }
             }
         }
         // Shell launch is asynchronous. Keep the file available for deferred reads.
@@ -156,6 +183,7 @@ impl Viewer {
     }
 }
 
+#[cfg(windows)]
 unsafe fn take_name(value: windows::core::Result<PWSTR>) -> String {
     let Ok(ptr) = value else { return String::new() };
     if ptr.is_null() {
@@ -168,6 +196,7 @@ unsafe fn take_name(value: windows::core::Result<PWSTR>) -> String {
     }
 }
 
+#[cfg(windows)]
 fn invoke(handler: &IAssocHandler, path: PCWSTR) -> windows::core::Result<()> {
     unsafe {
         let file: IShellItem = SHCreateItemFromParsingName(path, None)?;

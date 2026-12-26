@@ -118,6 +118,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     #[ignore = "Live Windows clipboard round trip. Run explicitly with an empty clipboard."]
     fn paste_ocr_into_windows_edit_and_roundtrip_image() {
         use std::ptr::{null, null_mut};

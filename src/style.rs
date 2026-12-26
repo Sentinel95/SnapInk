@@ -246,9 +246,23 @@ pub fn tool_button(ui: &mut Ui, tool: Tool, chosen: bool, wide: bool) -> bool {
 
 pub fn history_button(ui: &mut Ui, redo: bool, enabled: bool) -> bool {
     let (label, hint) = if redo {
-        ("Redo", "Redo   Ctrl+Y")
+        (
+            "Redo",
+            if cfg!(windows) {
+                "Redo   Ctrl+Y"
+            } else {
+                "Redo   Cmd+Shift+Z"
+            },
+        )
     } else {
-        ("Undo", "Undo   Ctrl+Z")
+        (
+            "Undo",
+            if cfg!(windows) {
+                "Undo   Ctrl+Z"
+            } else {
+                "Undo   Cmd+Z"
+            },
+        )
     };
     let response = ui.add_enabled(
         enabled,

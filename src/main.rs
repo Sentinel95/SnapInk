@@ -1,15 +1,36 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::{capture, editor, native, ocr};
+macro_rules! platform_hint {
+    ($s:literal) => {{
+        #[cfg(windows)]
+        {
+            $s
+        }
+        #[cfg(target_os = "macos")]
+        {
+            $s.replace("Ctrl", "Cmd")
+        }
+    }};
+}
+#[cfg(windows)]
 mod capture;
 mod controls;
 mod dashboard;
 mod edit;
+#[cfg(windows)]
 mod editor;
+#[cfg(windows)]
 mod native;
+#[cfg(windows)]
 mod ocr;
 mod output;
 mod recent;
 mod settings;
 mod style;
+#[cfg(windows)]
 mod tray;
 mod view;
 mod viewer;
@@ -30,6 +51,7 @@ use style::*;
 fn main() {
     let arg = std::env::args_os().nth(1);
     let quiet = arg.as_deref() == Some(std::ffi::OsStr::new("--tray"));
+    #[cfg(windows)]
     if (arg.is_none() || quiet) && tray::restore_existing(quiet) {
         return;
     }
@@ -52,17 +74,22 @@ fn main() {
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     ) {
-        use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
-        let msg: Vec<_> = format!("Unable to open SnapInk. {e}\0")
-            .encode_utf16()
-            .collect();
-        unsafe {
-            MessageBoxW(
-                std::ptr::null_mut(),
-                msg.as_ptr(),
-                w!("SnapInk"),
-                MB_ICONERROR,
-            );
+        #[cfg(target_os = "macos")]
+        eprintln!("Unable to open SnapInk. {e}");
+        #[cfg(windows)]
+        {
+            use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
+            let msg: Vec<_> = format!("Unable to open SnapInk. {e}\0")
+                .encode_utf16()
+                .collect();
+            unsafe {
+                MessageBoxW(
+                    std::ptr::null_mut(),
+                    msg.as_ptr(),
+                    w!("SnapInk"),
+                    MB_ICONERROR,
+                );
+            }
         }
     }
 }
@@ -114,19 +141,33 @@ impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = cc.egui_ctx.clone();
         install(&ctx);
-        let RawWindowHandle::Win32(handle) = cc.window_handle().unwrap().as_raw() else {
-            unreachable!()
+        #[cfg(target_os = "macos")]
+        let hwnd = match cc.window_handle().unwrap().as_raw() {
+            RawWindowHandle::AppKit(handle) => handle.ns_view.as_ptr() as isize,
+            _ => unreachable!(),
         };
-        let hwnd = handle.hwnd.get();
+        #[cfg(windows)]
+        let hwnd = {
+            let RawWindowHandle::Win32(handle) = cc.window_handle().unwrap().as_raw() else {
+                unreachable!()
+            };
+            handle.hwnd.get()
+        };
         let arg = std::env::args_os().nth(1);
         let quiet = arg.as_deref() == Some(std::ffi::OsStr::new("--tray"));
         editor::install(hwnd, quiet);
         let prefs = Prefs::load();
         let recent = recent::Recent::default();
+        #[cfg(windows)]
         let (events, join) = capture::start(hwnd, ctx, prefs, recent.clone());
+        #[cfg(target_os = "macos")]
+        let events = capture::start(ctx, prefs, recent.clone());
         let mut app = Self::with_events(hwnd, prefs, recent, events);
-        app.join = Some(join);
-        if let Some(path) = arg {
+        #[cfg(windows)]
+        {
+            app.join = Some(join);
+        }
+        if let Some(path) = arg.filter(|p| !p.to_string_lossy().starts_with("-psn_")) {
             if path == "--tray" {
                 app.start_hidden = true;
             } else {
@@ -318,6 +359,7 @@ impl App {
                             "Tray unavailable. Closing the window will exit SnapInk.".into();
                     }
                 }
+                #[cfg(windows)]
                 capture::Event::Tray(ok) => {
                     self.tray = ok;
                     if ok && self.status.starts_with("Tray unavailable") {
@@ -343,6 +385,13 @@ impl App {
                 }
                 capture::Event::Startup(on) => self.startup = on,
                 capture::Event::Copied(msg) => self.status = msg.into(),
+                #[cfg(target_os = "macos")]
+                capture::Event::Show => {
+                    if self.recent.len() > 0 {
+                        self.dashboard.shown = true;
+                    }
+                    ctx.request_repaint();
+                }
                 capture::Event::Quit => {
                     self.exit = true;
                     ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -410,7 +459,7 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
-        let key = |k| ctx.input(|i| i.modifiers.ctrl && i.key_pressed(k));
+        let key = |k| ctx.input(|i| i.modifiers.command && i.key_pressed(k));
         if key(Key::N) {
             self.capture(if ctx.input(|i| i.modifiers.shift) {
                 Action::Read
@@ -470,25 +519,33 @@ impl App {
                         ui.add_space(8.);
                     }
                     if primary(ui, "+  Capture", vec2(99., 33.))
-                        .on_hover_text(format!("{}   Ctrl+N", self.prefs.output[0].label(0)))
+                        .on_hover_text(format!(
+                            "{}   {}",
+                            self.prefs.output[0].label(0),
+                            platform_hint!("Ctrl+N")
+                        ))
                         .clicked()
                     {
                         self.capture(Action::Capture)
                     }
                     if quiet(ui, "Capture + OCR")
-                        .on_hover_text(format!("{}   Ctrl+Shift+N", self.prefs.output[1].label(1)))
+                        .on_hover_text(format!(
+                            "{}   {}",
+                            self.prefs.output[1].label(1),
+                            platform_hint!("Ctrl+Shift+N")
+                        ))
                         .clicked()
                     {
                         self.capture(Action::Read)
                     }
                     if quiet(ui, "Open")
-                        .on_hover_text("Open image   Ctrl+O")
+                        .on_hover_text(platform_hint!("Open image   Ctrl+O"))
                         .clicked()
                     {
                         self.choose(false)
                     }
                     if quiet(ui, "Paste")
-                        .on_hover_text("Paste image   Ctrl+V")
+                        .on_hover_text(platform_hint!("Paste image   Ctrl+V"))
                         .clicked()
                     {
                         self.paste()
@@ -517,21 +574,21 @@ impl App {
                                 return;
                             }
                             if primary(ui, "Save PNG", vec2(94., 33.))
-                                .on_hover_text("Save as   Ctrl+S")
+                                .on_hover_text(platform_hint!("Save as   Ctrl+S"))
                                 .clicked()
                             {
                                 self.choose(true)
                             }
                             if ui
                                 .button("Copy")
-                                .on_hover_text("Copy image   Ctrl+C")
+                                .on_hover_text(platform_hint!("Copy image   Ctrl+C"))
                                 .clicked()
                             {
                                 self.copy()
                             }
                             if ui
                                 .button("OCR")
-                                .on_hover_text("Extract text offline   Ctrl+R")
+                                .on_hover_text(platform_hint!("Extract text offline   Ctrl+R"))
                                 .clicked()
                             {
                                 self.recognize(ui.ctx())

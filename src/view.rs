@@ -59,7 +59,7 @@ impl App {
         let label = if self.active[0] {
             format!("New capture      {}", self.prefs.shortcuts[0].label())
         } else {
-            "New capture      Ctrl + N".into()
+            platform_hint!("New capture      Ctrl + N").to_string()
         };
         if ui
             .put(
@@ -75,7 +75,7 @@ impl App {
         ui.painter().text(
             c + vec2(0., 129.),
             Align2::CENTER_CENTER,
-            "Or drop an image here   /   Ctrl + V to paste",
+            platform_hint!("Or drop an image here   /   Ctrl + V to paste"),
             FontId::proportional(13.),
             ui.visuals().weak_text_color(),
         );

@@ -12,7 +12,12 @@ impl App {
                     a.w, a.h, a.x, a.y
                 ),
             },
-            Mode::Full => "Capture all connected displays in one image.".into(),
+            Mode::Full => if cfg!(windows) {
+                "Capture all connected displays in one image."
+            } else {
+                "Capture the entire main display."
+            }
+            .into(),
         }
     }
     pub(super) fn capture_bar(&mut self, ui: &mut Ui) {
@@ -150,12 +155,14 @@ impl App {
                 });
             });
         }
-        ui.weak("Direct copy skips the preview. Press Ctrl+V to paste.");
+        ui.weak(platform_hint!(
+            "Direct copy skips the preview. Press Ctrl+V to paste."
+        ));
         ui.add_space(6.);
         ui.separator();
         ui.add_space(6.);
         ui.strong("Global shortcuts");
-        ui.weak("Both shortcuts use the selected mode, even in the tray.");
+        ui.weak("Both shortcuts use the selected mode, even in the background.");
         ui.add_space(5.);
         for (index, title) in ["Capture", "Capture + OCR"].into_iter().enumerate() {
             let shortcut = &mut self.pending_keys[index];
@@ -218,7 +225,7 @@ impl App {
         if !self.feedback.is_empty() {
             ui.label(RichText::new(&self.feedback).color(accent(ui)));
         } else if self.active.contains(&false) {
-            ui.label("Windows could not register a shortcut. Change it or click Retry.");
+            ui.label("The system could not register a shortcut. Change it or click Retry.");
         } else {
             ui.weak("Click Apply for each changed shortcut.");
         }
@@ -226,11 +233,11 @@ impl App {
         ui.separator();
         ui.add_space(7.);
         ui.strong("Background");
-        ui.weak("In the tray, SnapInk always copies the image or OCR text and keeps the original in Dashboard. Click the tray icon to open it.");
+        ui.weak("In the background, SnapInk copies the image or OCR text and keeps the original in Dashboard.");
         if ui
             .checkbox(
                 &mut self.startup,
-                "Start SnapInk in the tray when I sign in",
+                "Start SnapInk in the background when I sign in",
             )
             .changed()
         {
@@ -242,10 +249,12 @@ impl App {
                 }
             }
         }
-        let tray_help = if self.tray {
+        let tray_help = if cfg!(target_os = "macos") && self.tray {
+            "Close the window to keep capturing. Use the menu bar icon to reopen SnapInk or quit."
+        } else if self.tray {
             "Closing the window keeps SnapInk in the tray. Right-click its icon and choose Exit SnapInk to quit."
         } else {
-            "The tray is unavailable. Closing the window will exit SnapInk."
+            "Background mode is unavailable. Closing the window will exit SnapInk."
         };
         ui.weak(tray_help);
         ui.add_space(4.);

@@ -58,6 +58,38 @@ fn main() {
         ico.extend(((body.len() - start) as u32).to_le_bytes());
         ico.extend(offset.to_le_bytes());
     }
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
+        println!("cargo:rerun-if-changed=macos/Bridge.m");
+        let obj = out.join("Bridge.o");
+        assert!(
+            Command::new("clang")
+                .args([
+                    "-fobjc-arc",
+                    "-fblocks",
+                    "-mmacosx-version-min=13.0",
+                    "-O2",
+                    "-c",
+                    "macos/Bridge.m",
+                    "-o"
+                ])
+                .arg(&obj)
+                .status()
+                .unwrap()
+                .success()
+        );
+        println!("cargo:rustc-link-arg={}", obj.display());
+        println!("cargo:rustc-link-lib=objc");
+        for name in [
+            "AppKit",
+            "Vision",
+            "Carbon",
+            "CoreGraphics",
+            "UniformTypeIdentifiers",
+        ] {
+            println!("cargo:rustc-link-lib=framework={name}");
+        }
+        return;
+    }
     ico.extend(body);
     fs::write(out.join("icon.ico"), ico).unwrap();
     fs::write(out.join("icon.rc"), "1 ICON \"icon.ico\"\n").unwrap();

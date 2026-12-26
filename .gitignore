@@ -7,3 +7,6 @@
 /.vscode/
 Thumbs.db
 Desktop.ini
+
+/dist/
+.DS_Store
