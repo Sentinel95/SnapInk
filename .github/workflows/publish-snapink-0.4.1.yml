@@ -1,0 +1,37 @@
+name: Publish SnapInk v0.4.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-snapink-0.4.1.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'Sentinel95/SnapInk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Sentinel95/SnapInk
+    steps:
+      - name: Verify the tested build and publish the Windows release
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset=SnapInk-v0.4.1-Windows-x64.zip
+          gh api "repos/$GH_REPO/git/blobs/8516c2cf204028c4ee6b0a09491fb451a661761c" --jq .content | base64 --decode > "$asset"
+          echo "c1e16ad4e8b5509e3f1c8e09061b3862c0f727063640c0fd5050b9ee05aad7a9  $asset" | sha256sum -c -
+          cat > notes.md <<'NOTES'
+          SnapInk captures screenshots and extracts text offline on Windows 11 x64.
+
+          - Press **Ctrl+Shift+4** to capture an image or **Ctrl+Shift+5** to copy recognized text.
+          - Close the editor to keep capturing in the background. Each capture copies to the clipboard and keeps the original in Dashboard.
+          - Click the tray icon to reopen recent captures and edit them.
+
+          Download **SnapInk-v0.4.1-Windows-x64.zip**, extract it, and run **SnapInk.exe**. Exit any earlier version from the tray first.
+
+          SHA-256 is `c1e16ad4e8b5509e3f1c8e09061b3862c0f727063640c0fd5050b9ee05aad7a9`.
+          NOTES
+          gh release create v0.4.1 "$asset" --target f0404988ff020343337e06d50d272fbb175259ad --title "SnapInk v0.4.1 for Windows" --notes-file notes.md
+          gh release download v0.4.1 --pattern "$asset" --dir verified
+          cmp "$asset" "verified/$asset"
