@@ -1,0 +1,245 @@
+use super::*;
+
+impl App {
+    pub(super) fn capture_hint(&self) -> String {
+        match self.prefs.mode {
+            Mode::Free => "Drag over any part of the screen to capture it.".into(),
+            Mode::Window => "Hover to highlight a visible window, then click to capture it.".into(),
+            Mode::Fixed => match self.prefs.fixed {
+                None => "Your first capture sets the region for future shots.".into(),
+                Some(a) => format!(
+                    "Capture {} x {} pixels at ({}, {}). Use Set area to change it.",
+                    a.w, a.h, a.x, a.y
+                ),
+            },
+            Mode::Full => "Capture all connected displays in one image.".into(),
+        }
+    }
+    pub(super) fn capture_bar(&mut self, ui: &mut Ui) {
+        Panel::top("capture options")
+            .exact_size(42.)
+            .frame(
+                Frame::NONE
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(Margin::symmetric(15, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.;
+                    ui.weak("Mode");
+                    ui.add_space(5.);
+                    for mode in Mode::ALL {
+                        let selected = mode == self.prefs.mode;
+                        let mut button = Button::new(RichText::new(mode.label()).size(13.5))
+                            .frame_when_inactive(false)
+                            .corner_radius(7);
+                        if selected {
+                            button = button.fill(tint(ui)).stroke(Stroke::NONE);
+                        }
+                        if ui.add(button).clicked()
+                            && !selected
+                            && !capture::mode(self.worker, mode)
+                        {
+                            self.status = "Capture is unavailable.".into();
+                        }
+                    }
+                    if self.prefs.mode == Mode::Fixed {
+                        ui.add_space(4.);
+                        if ui
+                            .button("Set area")
+                            .on_hover_text("Drag a new region without replacing your image")
+                            .clicked()
+                        {
+                            self.capture(Action::SetArea)
+                        }
+                        if ui.available_width() > 360.
+                            && let Some(a) = self.prefs.fixed
+                        {
+                            ui.weak(format!("{} x {}", a.w, a.h));
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if quiet(ui, "Settings")
+                            .on_hover_text("Capture behavior, shortcuts and startup")
+                            .clicked()
+                        {
+                            self.settings_open = true;
+                            self.pending_keys = self.prefs.shortcuts;
+                            self.feedback.clear();
+                            match settings::startup() {
+                                Ok(on) => self.startup = on,
+                                Err(e) => {
+                                    self.feedback = format!("Could not read startup setting. {e}")
+                                }
+                            }
+                        }
+                        let count = self.recent.len();
+                        if ui
+                            .add_enabled(
+                                count > 0,
+                                Button::new(format!("Dashboard ({count})"))
+                                    .selected(self.dashboard.shown),
+                            )
+                            .on_hover_text("Browse original screenshots from this session")
+                            .on_disabled_hover_text("Your captures will appear here")
+                            .clicked()
+                        {
+                            self.dashboard.shown = true;
+                        }
+                    });
+                });
+            });
+    }
+
+    pub(super) fn preferences(&mut self, ctx: &Context) {
+        let mut close = false;
+        let frame = Frame::popup(&ctx.style_of(ctx.theme()))
+            .inner_margin(22)
+            .corner_radius(14);
+        let modal = Modal::new(Id::unique("preferences"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                let height = (ctx.content_rect().height() - 68.).max(170.);
+                ui.set_max_height(height);
+                ScrollArea::vertical()
+                    .max_height(height)
+                    .scroll_bar_visibility(scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                    .show(ui, |ui| self.settings_content(ui, &mut close));
+            });
+        if close || modal.should_close() {
+            self.settings_open = false
+        }
+    }
+    fn settings_content(&mut self, ui: &mut Ui, close: &mut bool) {
+        ui.set_width(488.);
+        ui.horizontal(|ui| {
+            ui.heading("Settings");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary(ui, "Done", vec2(70., 30.)).clicked() {
+                    *close = true
+                }
+            });
+        });
+        ui.add_space(8.);
+        ui.strong("After capture with the editor open");
+        for (index, label) in ["Screenshot", "Capture + OCR"].into_iter().enumerate() {
+            ui.push_id(("output", index), |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_sized([121., 28.], Label::new(label).halign(Align::Min));
+                    for output in Output::ALL {
+                        let selected = self.prefs.output[index] == output;
+                        if ui.selectable_label(selected, output.label(index)).clicked()
+                            && !selected
+                            && !capture::after(self.worker, index, output)
+                        {
+                            self.feedback = "Capture settings are unavailable.".into();
+                        }
+                    }
+                });
+            });
+        }
+        ui.weak("Direct copy skips the preview. Press Ctrl+V to paste.");
+        ui.add_space(6.);
+        ui.separator();
+        ui.add_space(6.);
+        ui.strong("Global shortcuts");
+        ui.weak("Both shortcuts use the selected mode, even in the tray.");
+        ui.add_space(5.);
+        for (index, title) in ["Capture", "Capture + OCR"].into_iter().enumerate() {
+            let shortcut = &mut self.pending_keys[index];
+            ui.push_id(index, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_sized([121., 30.], Label::new(title).halign(Align::Min));
+                    ComboBox::from_id_salt("modifiers")
+                        .width(163.)
+                        .selected_text(shortcut.modifier())
+                        .show_ui(ui, |ui| {
+                            for (mods, name) in settings::MODS {
+                                if ui
+                                    .selectable_value(&mut shortcut.mods, mods, name)
+                                    .changed()
+                                    && !shortcut.valid()
+                                {
+                                    shortcut.key = 0x75;
+                                }
+                            }
+                        });
+                    ComboBox::from_id_salt("key")
+                        .width(73.)
+                        .height(168.)
+                        .selected_text(settings::key_name(shortcut.key))
+                        .show_ui(ui, |ui| {
+                            for key in settings::keys() {
+                                if (Shortcut { key, ..*shortcut }).valid() {
+                                    ui.selectable_value(
+                                        &mut shortcut.key,
+                                        key,
+                                        settings::key_name(key),
+                                    );
+                                }
+                            }
+                        });
+                    let changed = self.prefs.shortcuts[index] != *shortcut;
+                    let action = if changed {
+                        "Apply"
+                    } else if self.active[index] {
+                        "Active"
+                    } else {
+                        "Retry"
+                    };
+                    if ui
+                        .add_enabled(
+                            changed || !self.active[index],
+                            Button::new(action).min_size(vec2(76., 28.)),
+                        )
+                        .clicked()
+                    {
+                        self.feedback = if capture::bind(self.worker, index, *shortcut) {
+                            "Applying shortcut...".into()
+                        } else {
+                            "Shortcut service is unavailable.".into()
+                        };
+                    }
+                });
+            });
+        }
+        if !self.feedback.is_empty() {
+            ui.label(RichText::new(&self.feedback).color(accent(ui)));
+        } else if self.active.contains(&false) {
+            ui.label("Windows could not register a shortcut. Change it or click Retry.");
+        } else {
+            ui.weak("Click Apply for each changed shortcut.");
+        }
+        ui.add_space(7.);
+        ui.separator();
+        ui.add_space(7.);
+        ui.strong("Background");
+        ui.weak("In the tray, SnapInk always copies the image or OCR text and keeps the original in Dashboard. Click the tray icon to open it.");
+        if ui
+            .checkbox(
+                &mut self.startup,
+                "Start SnapInk in the tray when I sign in",
+            )
+            .changed()
+        {
+            match settings::set_startup(self.startup) {
+                Ok(()) => self.feedback.clear(),
+                Err(e) => {
+                    self.startup = !self.startup;
+                    self.feedback = format!("Startup setting unchanged. {e}");
+                }
+            }
+        }
+        let tray_help = if self.tray {
+            "Closing the window keeps SnapInk in the tray. Right-click its icon and choose Exit SnapInk to quit."
+        } else {
+            "The tray is unavailable. Closing the window will exit SnapInk."
+        };
+        ui.weak(tray_help);
+        ui.add_space(4.);
+        if quiet(ui, "Exit SnapInk").clicked() {
+            self.exit = true;
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+}

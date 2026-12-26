@@ -1,0 +1,706 @@
+#![windows_subsystem = "windows"]
+mod capture;
+mod controls;
+mod dashboard;
+mod edit;
+mod editor;
+mod native;
+mod ocr;
+mod output;
+mod recent;
+mod settings;
+mod style;
+mod tray;
+mod view;
+use capture::Action;
+use settings::{Mode, Output, Prefs, Shortcut};
+
+use edit::{Document, Tool};
+use eframe::egui::*;
+use image::RgbaImage;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::{
+    path::Path,
+    sync::mpsc::{self, Receiver},
+    thread,
+};
+use style::*;
+
+fn main() {
+    let arg = std::env::args_os().nth(1);
+    let quiet = arg.as_deref() == Some(std::ffi::OsStr::new("--tray"));
+    if (arg.is_none() || quiet) && tray::restore_existing(quiet) {
+        return;
+    }
+    let icon = IconData {
+        rgba: include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec(),
+        width: 64,
+        height: 64,
+    };
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_icon(icon)
+            .with_active(!quiet)
+            .with_inner_size([1060., 710.])
+            .with_min_inner_size([790., 490.]),
+        centered: true,
+        ..Default::default()
+    };
+    if let Err(e) = eframe::run_native(
+        "SnapInk",
+        options,
+        Box::new(|cc| Ok(Box::new(App::new(cc)))),
+    ) {
+        use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
+        let msg: Vec<_> = format!("Unable to open SnapInk. {e}\0")
+            .encode_utf16()
+            .collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                msg.as_ptr(),
+                w!("SnapInk"),
+                MB_ICONERROR,
+            );
+        }
+    }
+}
+struct App {
+    hwnd: isize,
+    worker: u32,
+    join: Option<thread::JoinHandle<()>>,
+    prefs: Prefs,
+    active: [bool; 2],
+    tray: bool,
+    start_hidden: bool,
+    exit: bool,
+    settings_open: bool,
+    pending_keys: [Shortcut; 2],
+    startup: bool,
+    feedback: String,
+    events: Receiver<capture::Event>,
+    recent: recent::Recent,
+    dashboard: dashboard::Dashboard,
+    doc: Option<Document>,
+    texture: Option<TextureHandle>,
+    tool: Tool,
+    swatch: usize,
+    width: i32,
+    font: i32,
+    stroke: Vec<Pos2>,
+    zoom: f32,
+    pan: Vec2,
+    draft: Option<Draft>,
+    ocr: Option<Recognition>,
+    status: String,
+}
+struct Draft {
+    point: Option<(u32, u32)>,
+    text: String,
+    focus: bool,
+    error: String,
+}
+struct Recognition {
+    text: String,
+    pending: Option<Receiver<Result<String, String>>>,
+    error: String,
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let ctx = cc.egui_ctx.clone();
+        install(&ctx);
+        let RawWindowHandle::Win32(handle) = cc.window_handle().unwrap().as_raw() else {
+            unreachable!()
+        };
+        let hwnd = handle.hwnd.get();
+        let arg = std::env::args_os().nth(1);
+        let quiet = arg.as_deref() == Some(std::ffi::OsStr::new("--tray"));
+        editor::install(hwnd, quiet);
+        let prefs = Prefs::load();
+        let recent = recent::Recent::default();
+        let (events, join) = capture::start(hwnd, ctx, prefs, recent.clone());
+        let mut app = Self::with_events(hwnd, prefs, recent, events);
+        app.join = Some(join);
+        if let Some(path) = arg {
+            if path == "--tray" {
+                app.start_hidden = true;
+            } else {
+                app.open(Path::new(&path));
+            }
+        }
+        app
+    }
+    fn with_events(
+        hwnd: isize,
+        prefs: Prefs,
+        recent: recent::Recent,
+        events: Receiver<capture::Event>,
+    ) -> Self {
+        Self {
+            recent,
+            dashboard: dashboard::Dashboard::default(),
+            hwnd,
+            worker: 0,
+            events,
+            join: None,
+            prefs,
+            active: [false; 2],
+            tray: false,
+            start_hidden: false,
+            exit: false,
+            settings_open: false,
+            pending_keys: prefs.shortcuts,
+            startup: false,
+            feedback: String::new(),
+            doc: None,
+            texture: None,
+            tool: Tool::Arrow,
+            swatch: 0,
+            width: 4,
+            font: 32,
+            stroke: vec![],
+            zoom: 1.,
+            pan: Vec2::ZERO,
+            draft: None,
+            ocr: None,
+            status: String::new(),
+        }
+    }
+    fn fit(&mut self) {
+        self.zoom = 1.;
+        self.pan = Vec2::ZERO;
+    }
+    fn invalidate(&mut self) {
+        self.stroke.clear();
+        self.texture = None;
+        self.ocr = None;
+        self.status.clear();
+    }
+    fn load(&mut self, mut img: RgbaImage) {
+        if img.width() == 0 || img.height() == 0 || img.len() > 320_000_000 {
+            self.status = "Image too large or empty.".into();
+            return;
+        }
+        // Composite transparent input on white so OCR and export see the same pixels.
+        for p in img.pixels_mut() {
+            if p[3] != 255 {
+                let a = p[3] as u32;
+                for c in &mut p.0[..3] {
+                    *c = ((*c as u32 * a + 255 * (255 - a) + 127) / 255) as u8
+                }
+                p[3] = 255;
+            }
+        }
+        self.dashboard.close();
+        self.doc = Some(Document::new(img));
+        self.draft = None;
+        self.invalidate();
+        self.fit();
+    }
+    fn open(&mut self, path: &Path) {
+        let read = || -> image::ImageResult<RgbaImage> {
+            let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
+            let mut limits = image::Limits::default();
+            limits.max_alloc = Some(320_000_000);
+            limits.max_image_width = Some(32000);
+            limits.max_image_height = Some(32000);
+            reader.limits(limits);
+            let decoding = reader.decode()?;
+            if decoding.width() as u64 * decoding.height() as u64 > 80_000_000 {
+                return Err(std::io::Error::other("Image too large").into());
+            }
+            Ok(decoding.into_rgba8())
+        };
+        match read() {
+            Ok(img) => self.load(img),
+            Err(e) => self.status = format!("Open failed. {e}"),
+        }
+    }
+    fn choose(&mut self, save: bool) {
+        match native::choose(self.hwnd, save) {
+            Ok(Some(p)) if save => {
+                if let Some(doc) = &self.doc {
+                    self.status = match doc.image.save_with_format(&p, image::ImageFormat::Png) {
+                        Ok(()) => "PNG saved".into(),
+                        Err(e) => format!("Save failed. {e}"),
+                    }
+                }
+            }
+            Ok(Some(p)) => self.open(&p),
+            Ok(None) => {}
+            Err(e) => self.status = e,
+        }
+    }
+    fn paste(&mut self) {
+        match arboard::Clipboard::new().and_then(|mut cb| cb.get_image()) {
+            Ok(img) => {
+                if let Some(img) =
+                    RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
+                {
+                    self.load(img)
+                }
+            }
+            Err(_) => self.status = "Copy an image first, then paste it here.".into(),
+        }
+    }
+    fn copy(&mut self) {
+        if let Some(doc) = &self.doc {
+            self.status = match output::copy(output::Content::Image(&doc.image)) {
+                Ok(()) => "Image copied".into(),
+                Err(e) => e,
+            };
+        }
+    }
+    fn recognize(&mut self, ctx: &Context) {
+        let Some(doc) = &self.doc else { return };
+        if self.ocr.as_ref().is_some_and(|r| r.pending.is_some()) {
+            return;
+        }
+        let img = doc.image.clone();
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        self.ocr = Some(Recognition {
+            text: String::new(),
+            pending: Some(rx),
+            error: String::new(),
+        });
+        thread::spawn(move || {
+            let _ = tx.send(ocr::recognize((*img).clone()));
+            ctx.request_repaint();
+        });
+    }
+    fn capture(&mut self, action: Action) {
+        if !capture::request(self.worker, action) {
+            self.status = "Capture unavailable. Try reopening SnapInk.".into();
+        }
+    }
+    fn history(&mut self, redo: bool) {
+        if let Some(doc) = &mut self.doc {
+            let size = doc.image.dimensions();
+            if redo {
+                doc.redo()
+            } else {
+                doc.undo()
+            }
+            if size != doc.image.dimensions() {
+                self.fit()
+            }
+            self.invalidate();
+        }
+    }
+    fn type_text(&mut self, point: Option<(u32, u32)>) {
+        self.draft = Some(Draft {
+            point,
+            text: String::new(),
+            focus: true,
+            error: String::new(),
+        });
+    }
+    fn process_events(&mut self, ctx: &Context) {
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                capture::Event::Ready(tid, active, tray) => {
+                    self.worker = tid;
+                    self.active = active;
+                    self.tray = tray;
+                    if !tray {
+                        self.status =
+                            "Tray unavailable. Closing the window will exit SnapInk.".into();
+                    }
+                }
+                capture::Event::Tray(ok) => {
+                    self.tray = ok;
+                    if ok && self.status.starts_with("Tray unavailable") {
+                        self.status.clear();
+                    }
+                    if !ok {
+                        self.status =
+                            "Tray unavailable. Closing the window will exit SnapInk.".into();
+                    }
+                }
+                capture::Event::Config(prefs, active) => {
+                    if self.settings_open {
+                        self.feedback = "Settings saved.".into();
+                        for i in 0..2 {
+                            if self.prefs.shortcuts[i] != prefs.shortcuts[i] {
+                                self.pending_keys[i] = prefs.shortcuts[i];
+                            }
+                        }
+                    }
+                    self.prefs = prefs;
+                    self.active = active;
+                    self.status.clear();
+                }
+                capture::Event::Startup(on) => self.startup = on,
+                capture::Event::Copied(msg) => self.status = msg.into(),
+                capture::Event::Quit => {
+                    self.exit = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+                capture::Event::Recent { id, background } => {
+                    self.dashboard.arrived(id, background || self.doc.is_none());
+                    self.status.clear();
+                }
+                capture::Event::Image(img, read) => {
+                    if editor::parked(self.hwnd as _) {
+                        self.dashboard.shown = true;
+                        continue;
+                    }
+                    self.edit_capture(img, read, ctx);
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+                capture::Event::Error(err) => {
+                    if self.settings_open {
+                        self.feedback = err.clone();
+                    }
+                    self.status = err;
+                }
+            }
+        }
+        if self.start_hidden && self.tray && ctx.cumulative_frame_nr() > 0 {
+            self.start_hidden = false;
+            if editor::parked(self.hwnd as _) {
+                editor::park(self.hwnd);
+            }
+        }
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.exit
+            && self.tray
+            && capture::hide(self.worker, self.hwnd)
+        {
+            self.settings_open = false;
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+    }
+    fn input(&mut self, ctx: &Context) {
+        if self.settings_open || self.draft.is_some() || self.dashboard.confirming() {
+            return;
+        }
+        if let Some(file) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
+        {
+            self.open(&file)
+        }
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let key = |k| ctx.input(|i| i.modifiers.ctrl && i.key_pressed(k));
+        if key(Key::N) {
+            self.capture(if ctx.input(|i| i.modifiers.shift) {
+                Action::Read
+            } else {
+                Action::Capture
+            })
+        }
+        if key(Key::O) {
+            self.choose(false)
+        }
+        if ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, Event::PasteImage(_) | Event::Paste(_)))
+        }) || key(Key::V)
+        {
+            self.paste()
+        }
+        if self.dashboard.shown || self.doc.is_none() {
+            return;
+        }
+        if key(Key::S) {
+            self.choose(true)
+        }
+        if key(Key::C) || ctx.input(|i| i.events.contains(&Event::Copy)) {
+            self.copy()
+        }
+        if key(Key::Z) {
+            self.history(ctx.input(|i| i.modifiers.shift))
+        }
+        if key(Key::Y) {
+            self.history(true)
+        }
+        if key(Key::R) {
+            self.recognize(ctx)
+        }
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.ocr = None;
+            self.stroke.clear()
+        }
+    }
+    fn top(&mut self, ui: &mut Ui) {
+        Panel::top("actions")
+            .exact_size(56.)
+            .frame(
+                Frame::NONE
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(Margin::symmetric(14, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(29., 29.), Sense::hover());
+                    ui.painter().rect_filled(r, 8, Color32::from_gray(17));
+                    mark(ui.painter(), r.center(), 0.98, Color32::WHITE);
+                    if ui.available_width() > 950. || self.doc.is_none() {
+                        ui.label(RichText::new("SnapInk").size(18.).strong());
+                        ui.add_space(8.);
+                    }
+                    if primary(ui, "+  Capture", vec2(99., 33.))
+                        .on_hover_text(format!("{}   Ctrl+N", self.prefs.output[0].label(0)))
+                        .clicked()
+                    {
+                        self.capture(Action::Capture)
+                    }
+                    if quiet(ui, "Capture + OCR")
+                        .on_hover_text(format!("{}   Ctrl+Shift+N", self.prefs.output[1].label(1)))
+                        .clicked()
+                    {
+                        self.capture(Action::Read)
+                    }
+                    if quiet(ui, "Open")
+                        .on_hover_text("Open image   Ctrl+O")
+                        .clicked()
+                    {
+                        self.choose(false)
+                    }
+                    if quiet(ui, "Paste")
+                        .on_hover_text("Paste image   Ctrl+V")
+                        .clicked()
+                    {
+                        self.paste()
+                    }
+                    if quiet(
+                        ui,
+                        if ui.available_width() > 415. || self.doc.is_none() {
+                            "Text to image"
+                        } else {
+                            "Text image"
+                        },
+                    )
+                    .clicked()
+                    {
+                        self.type_text(None)
+                    }
+                    if self.doc.is_some() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if self.dashboard.shown {
+                                if ui
+                                    .button("Back to editor")
+                                    .on_hover_text("Resume the current edit   Esc")
+                                    .clicked()
+                                {
+                                    self.dashboard.close();
+                                }
+                                return;
+                            }
+                            if primary(ui, "Save PNG", vec2(94., 33.))
+                                .on_hover_text("Save as   Ctrl+S")
+                                .clicked()
+                            {
+                                self.choose(true)
+                            }
+                            if ui
+                                .button("Copy")
+                                .on_hover_text("Copy image   Ctrl+C")
+                                .clicked()
+                            {
+                                self.copy()
+                            }
+                            if ui
+                                .button("OCR")
+                                .on_hover_text("Extract text offline   Ctrl+R")
+                                .clicked()
+                            {
+                                self.recognize(ui.ctx())
+                            }
+                        });
+                    }
+                });
+            });
+    }
+    fn tools(&mut self, ui: &mut Ui) {
+        let wide = ui.available_width() >= 960.;
+        Panel::top("tools")
+            .exact_size(if wide { 64. } else { 50. })
+            .frame(
+                Frame::NONE
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(Margin::symmetric(14, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.;
+                    for tool in Tool::ALL {
+                        if tool_button(ui, tool, self.tool == tool, wide) {
+                            self.tool = tool;
+                            self.stroke.clear();
+                            if tool == Tool::Highlight {
+                                self.swatch = 1
+                            } else if self.swatch == 1 {
+                                self.swatch = 0
+                            }
+                        }
+                    }
+                    ui.add_space(12.);
+                    if !matches!(self.tool, Tool::Crop | Tool::Blackout) {
+                        for (i, color) in SWATCHES.into_iter().enumerate() {
+                            let (r, res) = ui.allocate_exact_size(vec2(23., 28.), Sense::click());
+                            ui.painter().circle(
+                                r.center(),
+                                8.,
+                                color,
+                                Stroke::new(1., Color32::from_black_alpha(32)),
+                            );
+                            if i == self.swatch {
+                                ui.painter().circle_stroke(
+                                    r.center(),
+                                    10.5,
+                                    Stroke::new(1.5, ui.visuals().text_color()),
+                                );
+                            }
+                            if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                self.swatch = i;
+                            }
+                        }
+                        ui.add_space(9.);
+                        if self.tool == Tool::Text {
+                            ui.add(DragValue::new(&mut self.font).range(10..=144).suffix(" px"));
+                        } else if self.tool != Tool::Highlight {
+                            ui.add(DragValue::new(&mut self.width).range(1..=30).suffix(" px"))
+                                .on_hover_text("Drag to change stroke width");
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let (undo, redo) = self
+                            .doc
+                            .as_ref()
+                            .map(|d| (d.can_undo(), d.can_redo()))
+                            .unwrap_or_default();
+                        if ui
+                            .add_enabled(redo, Button::new("Redo").frame_when_inactive(false))
+                            .on_hover_text("Ctrl+Y")
+                            .clicked()
+                        {
+                            self.history(true)
+                        }
+                        if ui
+                            .add_enabled(undo, Button::new("Undo").frame_when_inactive(false))
+                            .on_hover_text("Ctrl+Z")
+                            .clicked()
+                        {
+                            self.history(false)
+                        }
+                    });
+                });
+            });
+    }
+    fn bottom(&mut self, ui: &mut Ui) {
+        Panel::bottom("bottom")
+            .exact_size(40.)
+            .frame(
+                Frame::NONE
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(Margin::symmetric(16, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(9., 10.), Sense::hover());
+                    ui.painter()
+                        .circle_filled(r.center(), 3.7, Color32::from_rgb(31, 183, 130));
+                    ui.weak("Offline");
+                    ui.add_space(11.);
+                    if !self.dashboard.shown
+                        && let Some(doc) = &self.doc
+                    {
+                        ui.weak(format!("{} x {} px", doc.image.width(), doc.image.height()));
+                        ui.add_space(9.);
+                    }
+                    let hints = format!(
+                        "{}     /     {} for OCR",
+                        self.prefs.shortcuts[0].label(),
+                        self.prefs.shortcuts[1].label()
+                    );
+                    let info = if !self.status.is_empty() {
+                        self.status.as_str()
+                    } else if self.dashboard.shown {
+                        "Originals stay in memory until removed or SnapInk exits."
+                    } else if self.worker != 0 && self.active.contains(&false) {
+                        "Shortcut unavailable. Open Settings to choose another."
+                    } else if self.doc.is_some() {
+                        "Scroll to zoom    /    Right-drag to pan"
+                    } else {
+                        &hints
+                    };
+                    let width = (ui.available_width() - 175.).max(100.);
+                    ui.allocate_ui(vec2(width, 28.), |ui| {
+                        ui.add(Label::new(RichText::new(info).size(13.).weak()).truncate())
+                            .on_hover_text(info);
+                    });
+                    if self.doc.is_some() && !self.dashboard.shown {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if quiet(ui, "Fit").clicked() {
+                                self.fit()
+                            }
+                            if quiet(ui, "+").clicked() {
+                                self.zoom = (self.zoom * 1.25).min(16.)
+                            }
+                            ui.weak(format!("{:.0}%", self.zoom * 100.));
+                            if quiet(ui, "-").clicked() {
+                                self.zoom = (self.zoom / 1.25).max(1.)
+                            }
+                        });
+                    }
+                });
+            });
+    }
+}
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.process_events(ctx);
+        if self.start_hidden && self.tray {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+    }
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.render(ui);
+    }
+}
+impl App {
+    fn render(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.input(&ctx);
+        self.top(ui);
+        self.capture_bar(ui);
+        if self.doc.is_some() && !self.dashboard.shown {
+            self.tools(ui)
+        }
+        self.bottom(ui);
+        if !self.dashboard.shown {
+            self.reader(ui);
+        }
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(surface(ui)))
+            .show(ui, |ui| {
+                if self.dashboard.shown {
+                    self.dashboard_ui(ui)
+                } else if self.doc.is_none() {
+                    self.welcome(ui)
+                } else {
+                    self.canvas(ui)
+                }
+            });
+        self.dialog(&ctx);
+        if self.settings_open {
+            self.preferences(&ctx);
+        }
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        if self.worker != 0 {
+            capture::stop(self.worker);
+            if let Some(join) = self.join.take() {
+                let _ = join.join();
+            }
+        }
+    }
+}

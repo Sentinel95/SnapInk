@@ -1,0 +1,198 @@
+use crate::{ocr, settings::Output};
+use image::RgbaImage;
+use std::{borrow::Cow, sync::Arc};
+
+pub enum Content<'a> {
+    Image(&'a RgbaImage),
+    Text(String),
+}
+
+pub fn copy(content: Content<'_>) -> Result<(), String> {
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| match content {
+            Content::Image(image) => clipboard.set_image(arboard::ImageData {
+                width: image.width() as usize,
+                height: image.height() as usize,
+                bytes: Cow::Borrowed(image.as_raw()),
+            }),
+            Content::Text(text) => clipboard.set_text(text),
+        })
+        .map_err(|e| format!("Copy failed. {e}"))
+}
+
+#[derive(Debug)]
+pub enum Delivery {
+    Preview(Arc<RgbaImage>, bool),
+    Copied(&'static str),
+}
+
+// This runs on the capture worker, independent of editor visibility. Finish
+// recognition before opening the clipboard. A failed read must not clear it.
+pub fn deliver(
+    image: impl Into<Arc<RgbaImage>>,
+    read: bool,
+    outputs: [Output; 2],
+    write: impl FnOnce(Content<'_>) -> Result<(), String>,
+) -> Result<Delivery, String> {
+    let image = image.into();
+    if outputs[usize::from(read)] == Output::Preview {
+        return Ok(Delivery::Preview(image, read));
+    }
+    if read {
+        let text = ocr::recognize(Arc::unwrap_or_clone(image))?;
+        write(Content::Text(text))?;
+        Ok(Delivery::Copied("Text copied"))
+    } else {
+        write(Content::Image(&image))?;
+        Ok(Delivery::Copied("Image copied"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Output::*;
+    fn card() -> RgbaImage {
+        let mut image = RgbaImage::from_pixel(700, 130, image::Rgba([255; 4]));
+        crate::native::label(
+            &mut image,
+            (18, 14),
+            "Test capture 4827",
+            48,
+            [0, 0, 0, 255],
+        )
+        .unwrap();
+        image
+    }
+    #[test]
+    fn preview_never_writes_clipboard() {
+        for read in [false, true] {
+            let img = card();
+            let mut outputs = [Clipboard; 2];
+            outputs[usize::from(read)] = Preview;
+            let Delivery::Preview(pixels, ocr) =
+                deliver(img.clone(), read, outputs, |_| panic!()).unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(ocr, read);
+            assert_eq!(*pixels, img);
+        }
+    }
+    #[test]
+    fn direct_image_keeps_pixels_and_skips_preview() {
+        let original = card();
+        let result = deliver(original.clone(), false, [Clipboard, Preview], |c| {
+            let Content::Image(pixels) = c else { panic!() };
+            assert_eq!(pixels, &original);
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(result, Delivery::Copied("Image copied")));
+    }
+    #[test]
+    fn direct_ocr_copies_recognized_text_only() {
+        let result = deliver(
+            card(),
+            true,
+            crate::settings::Prefs::default().output,
+            |c| {
+                let Content::Text(text) = c else { panic!() };
+                assert!(text.contains("4827"));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(matches!(result, Delivery::Copied("Text copied")));
+    }
+    #[test]
+    fn empty_ocr_leaves_clipboard_untouched() {
+        let blank = RgbaImage::from_pixel(450, 100, image::Rgba([255; 4]));
+        let err = deliver(blank, true, [Clipboard; 2], |_| panic!()).unwrap_err();
+        assert!(err.contains("No text found"));
+    }
+    #[test]
+    fn busy_clipboard_cannot_report_success() {
+        let err = deliver(card(), false, [Clipboard; 2], |_| Err("Busy".into())).unwrap_err();
+        assert_eq!(err, "Busy");
+    }
+
+    #[test]
+    #[ignore = "Live Windows clipboard round trip. Run explicitly with an empty clipboard."]
+    fn paste_ocr_into_windows_edit_and_roundtrip_image() {
+        use std::ptr::{null, null_mut};
+        use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn CountClipboardFormats() -> i32;
+            fn GetClipboardSequenceNumber() -> u32;
+            fn OpenClipboard(hwnd: *mut std::ffi::c_void) -> i32;
+            fn EmptyClipboard() -> i32;
+            fn CloseClipboard() -> i32;
+        }
+        struct TestClipboard(u32);
+        impl Drop for TestClipboard {
+            fn drop(&mut self) {
+                unsafe {
+                    if OpenClipboard(null_mut()) != 0 {
+                        if self.0 != 0 && GetClipboardSequenceNumber() == self.0 {
+                            EmptyClipboard();
+                        }
+                        CloseClipboard();
+                    }
+                }
+            }
+        }
+        for read in [true, false] {
+            let mut guard = TestClipboard(0);
+            let expected = card();
+            let result = deliver(expected.clone(), read, [Clipboard; 2], |content| {
+                unsafe {
+                    assert_ne!(OpenClipboard(null_mut()), 0);
+                    let count = CountClipboardFormats();
+                    CloseClipboard();
+                    assert_eq!(count, 0, "Skipping write to a nonempty clipboard");
+                    copy(content)?;
+                    guard.0 = GetClipboardSequenceNumber();
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert!(matches!(result, Delivery::Copied(_)));
+            assert_ne!(guard.0, 0);
+            assert_eq!(unsafe { GetClipboardSequenceNumber() }, guard.0);
+            if read {
+                unsafe {
+                    let edit = CreateWindowExW(
+                        0,
+                        w!("EDIT"),
+                        null(),
+                        WS_POPUP,
+                        0,
+                        0,
+                        640,
+                        50,
+                        null_mut(),
+                        null_mut(),
+                        null_mut(),
+                        null(),
+                    );
+                    assert!(!edit.is_null());
+                    SendMessageW(edit, WM_PASTE, 0, 0);
+                    let mut buffer = [0u16; 128];
+                    let len = GetWindowTextW(edit, buffer.as_mut_ptr(), 128);
+                    DestroyWindow(edit);
+                    let text = String::from_utf16_lossy(&buffer[..len as usize]);
+                    assert!(text.contains("4827") && text.to_lowercase().contains("capture"));
+                    println!("Native Windows text field accepted OCR paste");
+                }
+            } else {
+                let data = arboard::Clipboard::new().unwrap().get_image().unwrap();
+                assert_eq!(data.width, expected.width() as usize);
+                assert_eq!(data.height, expected.height() as usize);
+                assert!(data.bytes.as_ref() == expected.as_raw());
+                println!("Windows clipboard image pixels verified");
+            }
+        }
+    }
+}

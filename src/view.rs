@@ -1,0 +1,360 @@
+use super::*;
+impl App {
+    pub(super) fn welcome(&mut self, ui: &mut Ui) {
+        let c = ui.max_rect().center();
+        hero(ui, c - vec2(0., 96.));
+        let painter = ui.painter();
+        painter.text(
+            c - vec2(0., 15.),
+            Align2::CENTER_CENTER,
+            self.prefs.mode.label(),
+            FontId::proportional(27.),
+            ui.visuals().text_color(),
+        );
+        painter.text(
+            c + vec2(0., 19.),
+            Align2::CENTER_CENTER,
+            self.capture_hint(),
+            FontId::proportional(15.),
+            ui.visuals().weak_text_color(),
+        );
+        let r = Rect::from_center_size(c + vec2(0., 75.), vec2(300., 44.));
+        let label = if self.active[0] {
+            format!("New capture      {}", self.prefs.shortcuts[0].label())
+        } else {
+            "New capture      Ctrl + N".into()
+        };
+        if ui
+            .put(
+                r,
+                Button::new(RichText::new(label).color(Color32::WHITE).size(15.))
+                    .fill(BLUE)
+                    .corner_radius(9),
+            )
+            .clicked()
+        {
+            self.capture(Action::Capture)
+        }
+        ui.painter().text(
+            c + vec2(0., 129.),
+            Align2::CENTER_CENTER,
+            "Or drop an image here   /   Ctrl + V to paste",
+            FontId::proportional(13.),
+            ui.visuals().weak_text_color(),
+        );
+    }
+    pub(super) fn reader(&mut self, ui: &mut Ui) {
+        let Some(ocr) = self.ocr.as_mut() else { return };
+        if let Some(rx) = &ocr.pending {
+            match rx.try_recv() {
+                Ok(result) => {
+                    ocr.pending = None;
+                    match result {
+                        Ok(s) => ocr.text = s,
+                        Err(e) => ocr.error = e,
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    ocr.pending = None;
+                    ocr.error = "OCR stopped unexpectedly.".to_owned()
+                }
+                Err(_) => {}
+            }
+        }
+        let mut close = false;
+        let mut retry = false;
+        Panel::right("reader")
+            .default_size(310.)
+            .min_size(230.)
+            .max_size(450.)
+            .resizable(true)
+            .frame(Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(16))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Extracted text").strong().size(17.));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        close = quiet(ui, "x").on_hover_text("Close").clicked()
+                    });
+                });
+                ui.add_space(6.);
+                if ocr.pending.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.weak("Reading image...");
+                    });
+                } else if !ocr.error.is_empty() {
+                    ui.label(&ocr.error);
+                    retry = ui.button("Try again").clicked();
+                } else {
+                    let height = (ui.available_height() - 56.).max(110.);
+                    Frame::NONE
+                        .fill(surface(ui))
+                        .inner_margin(10)
+                        .corner_radius(8)
+                        .show(ui, |ui| {
+                            ScrollArea::vertical()
+                                .max_height(height - 20.)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.add_sized(
+                                        vec2(ui.available_width(), height - 20.),
+                                        TextEdit::multiline(&mut ocr.text)
+                                            .frame(Frame::NONE)
+                                            .desired_width(f32::INFINITY),
+                                    );
+                                });
+                        });
+                    ui.add_space(4.);
+                    if primary(ui, "Copy text", vec2(ui.available_width(), 34.)).clicked() {
+                        ui.ctx().copy_text(ocr.text.clone());
+                        self.status = "Text copied".into();
+                    }
+                }
+            });
+        if close {
+            self.ocr = None
+        }
+        if retry {
+            self.recognize(ui.ctx())
+        }
+    }
+    pub(super) fn canvas(&mut self, ui: &mut Ui) {
+        let Some(doc) = self.doc.as_ref() else { return };
+        let img = doc.image.clone();
+        let size = vec2(img.width() as f32, img.height() as f32);
+        let tex = self
+            .texture
+            .get_or_insert_with(|| {
+                let max = ui.ctx().input(|i| i.max_texture_side) as u32;
+                let scaled;
+                let pixels = if img.width().max(img.height()) > max {
+                    let ratio = max as f64 / img.width().max(img.height()) as f64;
+                    let rescale = |n: u32| ((n as f64 * ratio).round() as u32).clamp(1, max);
+                    scaled = image::imageops::thumbnail(
+                        img.as_ref(),
+                        rescale(img.width()),
+                        rescale(img.height()),
+                    );
+                    &scaled
+                } else {
+                    img.as_ref()
+                };
+                let data = ColorImage::from_rgba_unmultiplied(
+                    [pixels.width() as usize, pixels.height() as usize],
+                    pixels.as_raw(),
+                );
+                ui.ctx()
+                    .load_texture("working image", data, TextureOptions::LINEAR)
+            })
+            .id();
+        let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let pad = area.shrink(22.);
+        let fit = (pad.width() / size.x)
+            .min(pad.height() / size.y)
+            .clamp(0.001, 1.);
+        if response.hovered() && self.stroke.is_empty() {
+            let delta = ui.input(|i| i.smooth_scroll_delta.y);
+            if delta != 0. {
+                let next = (self.zoom * (delta * 0.003).exp()).clamp(1., 16.);
+                let offset = response.hover_pos().unwrap_or(area.center()) - area.center();
+                self.pan = offset - (offset - self.pan) * (next / self.zoom);
+                self.zoom = next;
+            }
+        }
+        let scale = fit * self.zoom;
+        let pan = response.dragged_by(PointerButton::Secondary)
+            || response.dragged_by(PointerButton::Middle);
+        if pan {
+            self.pan += response.drag_delta()
+        }
+        let bound = ((size * scale - pad.size()) * 0.5).max(Vec2::ZERO);
+        self.pan = self.pan.clamp(-bound, bound);
+        let rect = Rect::from_center_size(area.center() + self.pan, size * scale);
+        let p = ui.painter_at(area);
+        p.rect_stroke(
+            rect.expand(1.),
+            1,
+            Stroke::new(1., edge(ui)),
+            StrokeKind::Inside,
+        );
+        p.image(
+            tex,
+            rect,
+            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+            Color32::WHITE,
+        );
+        let to_img = |q: Pos2| ((q - rect.min) / scale).clamp(Vec2::ZERO, size).to_pos2();
+        let to_ui = |q: Pos2| rect.min + q.to_vec2() * scale;
+        let pos = response.interact_pointer_pos();
+        if pan {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing)
+        } else if response.hover_pos().is_some_and(|q| rect.contains(q)) {
+            ui.ctx().set_cursor_icon(if self.tool == Tool::Text {
+                CursorIcon::Text
+            } else {
+                CursorIcon::Crosshair
+            });
+        }
+        if self.tool == Tool::Text {
+            if response.clicked_by(PointerButton::Primary)
+                && let Some(q) = pos
+                && rect.contains(q)
+            {
+                let point = to_img(q);
+                self.type_text(Some((
+                    (point.x as u32).min(img.width() - 1),
+                    (point.y as u32).min(img.height() - 1),
+                )));
+            }
+            return;
+        }
+        let (down, pressed, released, origin) = ui.input(|i| {
+            (
+                i.pointer.primary_down(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_released(),
+                i.pointer.press_origin(),
+            )
+        });
+        if pressed
+            && response.contains_pointer()
+            && let Some(q) = origin.or(pos)
+            && rect.contains(q)
+        {
+            self.stroke = vec![to_img(q)]
+        }
+        if self.stroke.is_empty() {
+            return;
+        }
+        if let Some(q) = pos.or_else(|| ui.input(|i| i.pointer.interact_pos())) {
+            let pt = to_img(q);
+            if self.tool != Tool::Pen {
+                self.stroke.truncate(1)
+            }
+            if self.stroke.last() != Some(&pt) {
+                self.stroke.push(pt)
+            }
+        }
+        let tool = self.tool;
+        let color = SWATCHES[self.swatch];
+        let width = self.width as f32;
+        let bounds = Rect::from_two_pos(to_ui(self.stroke[0]), to_ui(*self.stroke.last().unwrap()));
+        let p = p.with_clip_rect(rect.intersect(area));
+        match tool {
+            Tool::Blackout => {
+                p.rect_filled(bounds, 0, Color32::BLACK);
+            }
+            Tool::Highlight => {
+                p.rect_filled(bounds, 0, color.gamma_multiply(0.4));
+            }
+            Tool::Crop => {
+                for r in [
+                    Rect::from_min_max(rect.min, pos2(rect.max.x, bounds.min.y)),
+                    Rect::from_min_max(pos2(rect.min.x, bounds.max.y), rect.max),
+                    Rect::from_min_max(pos2(rect.min.x, bounds.min.y), bounds.left_bottom()),
+                    Rect::from_min_max(bounds.right_top(), pos2(rect.max.x, bounds.max.y)),
+                ] {
+                    p.rect_filled(r, 0, Color32::from_black_alpha(140));
+                }
+                p.rect_stroke(
+                    bounds,
+                    0,
+                    Stroke::new(1.5, Color32::WHITE),
+                    StrokeKind::Inside,
+                );
+            }
+            _ => {
+                for [a, b] in edit::segments(tool, &self.stroke, width) {
+                    p.line_segment([to_ui(a), to_ui(b)], Stroke::new(width * scale, color));
+                }
+            }
+        }
+        if released {
+            if tool == Tool::Pen
+                || (bounds.width() >= 2. && bounds.height() >= 2.)
+                || (tool == Tool::Arrow && bounds.size().length() > 2.)
+            {
+                let out = edit::apply(&img, tool, &self.stroke, width, color);
+                self.doc.as_mut().unwrap().replace(out);
+                if tool == Tool::Crop {
+                    self.fit()
+                }
+                self.invalidate();
+                ui.ctx().request_repaint();
+            }
+            self.stroke.clear();
+        } else if !down {
+            self.stroke.clear()
+        }
+    }
+    pub(super) fn dialog(&mut self, ctx: &Context) {
+        let Some(mut draft) = self.draft.take() else {
+            return;
+        };
+        let new = draft.point.is_none();
+        let mut cancel = false;
+        let mut apply = false;
+        let modal = Modal::new(Id::unique("type")).show(ctx, |ui| {
+            ui.set_width(420.);
+            ui.heading(if new { "Text to image" } else { "Add text" });
+            if new {
+                ui.weak("Create a new image with black text on white.");
+            }
+            ui.add_space(6.);
+            let text = ui.add_sized(
+                [418., 126.],
+                TextEdit::multiline(&mut draft.text)
+                    .hint_text("Type or paste text here...")
+                    .char_limit(6000),
+            );
+            if draft.focus {
+                text.request_focus();
+                draft.focus = false;
+            }
+            if !draft.error.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, &draft.error);
+            }
+            ui.horizontal(|ui| {
+                ui.label("Font size");
+                ui.add(DragValue::new(&mut self.font).range(10..=144).suffix(" px"));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    apply = primary(
+                        ui,
+                        if new { "Create image" } else { "Add text" },
+                        vec2(105., 33.),
+                    )
+                    .clicked();
+                    cancel = quiet(ui, "Cancel").clicked();
+                });
+            });
+        });
+        if cancel || modal.should_close() {
+            return;
+        }
+        if apply && !draft.text.trim().is_empty() {
+            let result = if let Some(point) = draft.point {
+                let Some(doc) = self.doc.as_mut() else { return };
+                let mut next = (*doc.image).clone();
+                native::label(
+                    &mut next,
+                    point,
+                    &draft.text,
+                    self.font,
+                    SWATCHES[self.swatch].to_array(),
+                )
+                .map(|_| doc.replace(next))
+            } else {
+                native::text_card(&draft.text, self.font).map(|img| self.load(img))
+            };
+            match result {
+                Ok(()) => {
+                    self.invalidate();
+                    ctx.request_repaint();
+                    return;
+                }
+                Err(err) => draft.error = err,
+            }
+        }
+        self.draft = Some(draft);
+    }
+}
