@@ -6,6 +6,10 @@ In the Windows dashboard and editor, **Ctrl+C** copies the image even if text is
 
 When SnapInk is in the tray, a regular capture already puts the image on the clipboard. Press **Ctrl+V** to paste it. The app in front handles **Ctrl+C** and can replace your screenshot with its own selection.
 
+## Downloads
+
+[Windows x64 ZIP](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-Windows-x64.zip) · [Apple silicon DMG](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) · [Release notes and checksums](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.1)
+
 ## Apple silicon Macs
 
 SnapInk targets **macOS 13 Ventura or later on Apple silicon**.
