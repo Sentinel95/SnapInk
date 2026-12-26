@@ -1,0 +1,92 @@
+name: Publish SnapInk v0.6.1
+on:
+  push:
+    branches: [build/publish-v0.6.1]
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'Sentinel95/SnapInk'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d5f54d62352a3100f79fa40fa025dcdab0b771e6
+          persist-credentials: false
+      - name: Test Windows before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.101.0-x86_64-pc-windows-msvc --profile minimal --no-self-update
+          $env:RUSTUP_TOOLCHAIN = '1.101.0-x86_64-pc-windows-msvc'
+          cargo test --locked --release -- --test-threads=1
+          cargo build --locked --release --bin SnapInk
+          New-Item -ItemType Directory package | Out-Null
+          Copy-Item target/release/SnapInk.exe, README.md package
+          git archive --format=zip -o source.zip HEAD -- src macos build.rs Cargo.toml Cargo.lock README.md 'Build SnapInk.command'
+          Expand-Archive source.zip package/source
+          Compress-Archive -Path package/* -DestinationPath SnapInk-v0.6.1-Windows-x64.zip
+          Expand-Archive SnapInk-v0.6.1-Windows-x64.zip verify
+          if ((Get-FileHash verify/SnapInk.exe).Hash -ne (Get-FileHash target/release/SnapInk.exe).Hash) {throw "Incorrect executable"}
+          (Get-FileHash SnapInk-v0.6.1-Windows-x64.zip).Hash
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-tested
+          path: SnapInk-v0.6.1-Windows-x64.zip
+          if-no-files-found: error
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-tested
+      - name: Verify both installers, publish and check public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Sentinel95/SnapInk
+        run: |
+          set -euo pipefail
+          win=SnapInk-v0.6.1-Windows-x64.zip
+          mac=SnapInk-v0.6.1-macOS-arm64.dmg
+          api=repos/Sentinel95/SnapInk
+          test "$(gh api "$api/commits/main" --jq .sha)" = d5f54d62352a3100f79fa40fa025dcdab0b771e6
+          gh api "$api/actions/artifacts/17927882254/zip" > mac.zip
+          echo '41c2d30d31be9e9248415deaeea1e257c7dec0eb10d1d1954e8128cfa7edcdcf  mac.zip' | sha256sum -c -
+          unzip -p mac.zip "$mac" > "$mac"
+          echo "c1831d17b22d8354a05673b09a0d22d9af67c282bafb14293707d934a3bc1820  $mac" | sha256sum -c -
+          unzip -tq "$win"
+          sha256sum "$win" "$mac" | tee checksums.txt
+          cat > notes.md <<'EOF'
+          ## Copy fixes for Windows and macOS
+
+          - Ctrl+C on Windows and Command+C on Mac copy the image in Dashboard and the editor, even when text from an earlier OCR result is selected.
+          - Repeated copies after direct capture keep the latest screenshot until you interact with the editor. The open edit stays intact.
+          - Use Capture + OCR or Copy text to copy words. Copying text while typing a label still works.
+
+          ## Windows 11 x64
+
+          Quit the old version from the tray, extract the ZIP and launch SnapInk.exe. The ZIP includes the source code.
+
+          ## Apple silicon Macs running macOS 13 or later
+
+          Quit SnapInk, open the DMG and drag SnapInk into Applications. The app is ad hoc signed and has no Apple notarization. macOS may block it on first launch. Screen recording permission is required for capture.
+
+          [Mac tests and DMG verification on macOS 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/51986075551/job/160739288620)
+
+          ## SHA-256
+
+          EOF
+          sed 's/^/    /' checksums.txt >> notes.md
+          gh release create v0.6.1 "$win" "$mac" --target d5f54d62352a3100f79fa40fa025dcdab0b771e6 --title "SnapInk v0.6.1 for Windows and macOS" --notes-file notes.md
+          mkdir downloads
+          for file in "$win" "$mac"; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/$file" -o "downloads/$file"
+          done
+          (cd downloads && sha256sum -c ../checksums.txt)
