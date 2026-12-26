@@ -1,0 +1,9 @@
+/target/
+*.pdb
+*.zip
+*.exe
+/.vs/
+/.idea/
+/.vscode/
+Thumbs.db
+Desktop.ini
