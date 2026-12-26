@@ -1,0 +1,54 @@
+name: Publish verified SnapInk Mac DMG for v0.6.0
+on:
+  push:
+    branches: ['release/macos-v0.6.0']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Sentinel95/SnapInk' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the original artifact and add the DMG to release 498236174
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Sentinel95/SnapInk
+          MAC_NOTES: |
+            ## macOS 13 or later on Apple silicon
+
+            [Download SnapInk-v0.6.0-macOS-arm64.dmg](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.0/SnapInk-v0.6.0-macOS-arm64.dmg). Open the disk image and drag SnapInk into Applications. The app is ad hoc signed and has no Apple notarization. macOS may block it on first launch.
+
+            Press **Control+Shift+4** to capture or **Control+Shift+5** to copy recognized text. Allow screen recording in System Settings → Privacy & Security, then quit and reopen SnapInk. Paste with **Command+V**.
+
+            [Native checks and 33 Rust tests passed on macOS 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/51940397910/job/160589397053). Live capture permissions and launch at login still need manual verification.
+
+            SHA-256 of the DMG is `822d96cde1cb4ea04cf530a407c3d5efd709fd7ead72743fe3b60eb28b465f43`.
+
+            [Mac source code](https://github.com/Sentinel95/SnapInk/tree/25c2d29421b8a45086c249204645d04c6d1c7c7b) · [Mac setup guide](https://github.com/Sentinel95/SnapInk/blob/25c2d29421b8a45086c249204645d04c6d1c7c7b/macos/ReadMe.txt). The automatic source archives for the original v0.6.0 tag predate the Mac port.
+        run: |
+          set -euo pipefail
+          api=repos/Sentinel95/SnapInk
+          release=$api/releases/498236174
+          dmg=SnapInk-v0.6.0-macOS-arm64.dmg
+          hash=822d96cde1cb4ea04cf530a407c3d5efd709fd7ead72743fe3b60eb28b465f43
+          gh api "$release" > before.json
+          jq -e '.tag_name == "v0.6.0" and .draft == false and .name == "SnapInk v0.6.0 for Windows" and any(.assets[]; .id == 945528468 and .digest == "sha256:33d8849cd2417df71144a77d92fdc25702a2800115d1098445d5eca624f2f4fd")' before.json
+          gh api "$api/actions/artifacts/17908518515/zip" > mac.zip
+          echo '90b268cba12465618c5c03d92d3b49b7e595f60551987ee1ed266a5def443f58  mac.zip' | sha256sum -c -
+          unzip -p mac.zip "$dmg" > "$dmg"
+          echo "$hash  $dmg" | sha256sum -c -
+          if ! jq -e --arg file "$dmg" 'any(.assets[]; .name == $file)' before.json; then
+            gh release upload v0.6.0 "$dmg" --repo "$GH_REPO"
+          fi
+          gh api "$release" > after.json
+          jq -e --arg file "$dmg" --arg digest "sha256:$hash" 'any(.assets[]; .name == $file and .digest == $digest and .state == "uploaded")' after.json
+          jq -e --slurpfile prev before.json '.body == $prev[0].body and .name == $prev[0].name' after.json
+          jq --arg extra "$MAC_NOTES" '{name:"SnapInk v0.6.0 for Windows and macOS",body:(.body + "\n" + $extra)}' after.json > metadata.json
+          gh api -X PATCH "$release" --input metadata.json --jq '.html_url'
+      - name: Verify public download without credentials
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors 'https://github.com/Sentinel95/SnapInk/releases/download/v0.6.0/SnapInk-v0.6.0-macOS-arm64.dmg' -o public.dmg
+          echo '822d96cde1cb4ea04cf530a407c3d5efd709fd7ead72743fe3b60eb28b465f43  public.dmg' | sha256sum -c -
