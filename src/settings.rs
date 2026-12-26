@@ -125,6 +125,10 @@ pub struct Shortcut {
     pub key: u32,
 }
 impl Shortcut {
+    fn is_copy(self) -> bool {
+        self.key == u32::from(b'C')
+            && (self.mods == 2 || (cfg!(target_os = "macos") && self.mods == 8))
+    }
     pub fn modifier(self) -> &'static str {
         MODS.iter().find(|m| m.0 == self.mods).map_or("?", |m| m.1)
     }
@@ -136,7 +140,8 @@ impl Shortcut {
         }
     }
     pub fn valid(self) -> bool {
-        MODS.iter().any(|m| m.0 == self.mods)
+        !self.is_copy()
+            && MODS.iter().any(|m| m.0 == self.mods)
             && keys().any(|v| v == self.key)
             && (self.mods != 0 || self.key >= 0x70 || self.key == 0x2c)
     }
@@ -177,13 +182,27 @@ impl Prefs {
         Self::path()
             .and_then(fs::read)
             .ok()
-            .and_then(|s| serde_json::from_slice::<Self>(&s).ok())
-            .filter(|p| {
-                p.shortcuts.iter().all(|k| k.valid())
-                    && p.shortcuts[0] != p.shortcuts[1]
-                    && p.fixed.is_none_or(Area::valid)
-            })
+            .and_then(|s| Self::decode(&s))
             .unwrap_or_default()
+    }
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let mut prefs = serde_json::from_slice::<Self>(bytes).ok()?;
+        // Preserve unrelated settings when upgrading an old global Copy binding.
+        let defaults = Self::default().shortcuts;
+        for i in 0..2 {
+            if prefs.shortcuts[i].is_copy() {
+                prefs.shortcuts[i] = if prefs.shortcuts[1 - i] == defaults[i] {
+                    defaults[1 - i]
+                } else {
+                    defaults[i]
+                };
+            }
+        }
+        Some(prefs).filter(|p| {
+            p.shortcuts.iter().all(|k| k.valid())
+                && p.shortcuts[0] != p.shortcuts[1]
+                && p.fixed.is_none_or(Area::valid)
+        })
     }
     pub fn save(self) -> io::Result<()> {
         let path = Self::path()?;
@@ -253,6 +272,24 @@ pub use crate::macos::{set_startup, startup};
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copy_cannot_trigger_a_global_capture_or_ocr() {
+        let copy = Shortcut { mods: 2, key: 67 };
+        assert!(!copy.valid());
+        assert!(Shortcut { mods: 6, key: 67 }.valid());
+        for i in 0..2 {
+            let mut p = Prefs {
+                mode: Mode::Window,
+                output: [Output::Clipboard; 2],
+                ..Default::default()
+            };
+            p.shortcuts[1 - i] = p.shortcuts[i];
+            p.shortcuts[i] = copy;
+            let restored = Prefs::decode(&serde_json::to_vec(&p).unwrap()).unwrap();
+            p.shortcuts[i] = Prefs::default().shortcuts[1 - i];
+            assert_eq!(restored, p);
+        }
+    }
     #[test]
     fn upgrade_keeps_shortcuts_previews_images_and_copies_ocr() {
         let prior = r#"{"mode":"Window","fixed":null,"shortcuts":[{"mods":3,"key":71},{"mods":6,"key":53}]}"#;

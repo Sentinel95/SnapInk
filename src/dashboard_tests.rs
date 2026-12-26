@@ -6,6 +6,19 @@ struct Session {
     events: mpsc::Sender<Notice>,
 }
 impl Session {
+    fn assert_image_copy(&mut self, expected: &Arc<RgbaImage>, events: Vec<Event>) {
+        let out = self.frame(events);
+        assert!(
+            !out.platform_output
+                .commands
+                .iter()
+                .any(|cmd| matches!(cmd, OutputCommand::CopyText(_))),
+            "GUI overwrote the image with text"
+        );
+        let writes = std::mem::take(&mut self.app.copied_images);
+        assert_eq!(writes.len(), 1);
+        assert!(Arc::ptr_eq(&writes[0], expected));
+    }
     fn new() -> Self {
         let ctx = Context::default();
         install(&ctx);
@@ -93,6 +106,137 @@ impl Session {
         self.gesture(point, point);
     }
 }
+
+fn command_key(key: Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers {
+            mac_cmd: cfg!(target_os = "macos"),
+            ctrl: cfg!(windows),
+            ..Modifiers::COMMAND
+        },
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "Writes to the system pasteboard on a disposable macOS runner only"]
+fn mac_copy_pasteboard_after_ocr_selection() {
+    let mut s = Session::new();
+    s.app.prefs.output = [Output::Clipboard; 2];
+    s.shot(12, true, true);
+    s.click("Edit capture");
+    s.app.ocr = Some(Recognition {
+        text: "Test capture 4827".into(),
+        pending: None,
+        error: String::new(),
+    });
+    s.frame(vec![]);
+    s.click("Test capture 4827");
+    s.frame(vec![command_key(Key::A)]);
+    assert!(s.ctx.egui_wants_keyboard_input());
+    let mut image = RgbaImage::from_pixel(700, 130, image::Rgba([255; 4]));
+    crate::native::label(&mut image, (18, 14), "Test capture 4827", 48, [0, 0, 0, 255]).unwrap();
+    let mut cb = arboard::Clipboard::new().unwrap();
+    output::deliver(image.clone(), true, s.app.prefs.output, output::copy).unwrap();
+    assert!(cb.get_text().unwrap().contains("4827"));
+    let image = Arc::new(image);
+    let id = s.app.recent.add(image.clone(), Mode::Free, false);
+    s.events.send(Notice::Recent { id, background: false }).unwrap();
+    output::deliver(image.clone(), false, s.app.prefs.output, output::copy).unwrap();
+    s.app.process_events(&s.ctx);
+    for _ in 0..2 {
+        let out = s.frame(vec![Event::Copy]);
+        let writes = std::mem::take(&mut s.app.copied_images);
+        assert_eq!(writes.len(), 1);
+        output::copy(output::Content::Image(&writes[0])).unwrap();
+        for cmd in out.platform_output.commands {
+            if let OutputCommand::CopyText(text) = cmd {
+                output::copy(output::Content::Text(text)).unwrap();
+            }
+        }
+        assert!(cb.get_text().is_err());
+        let pasted = cb.get_image().unwrap();
+        assert_eq!((pasted.width, pasted.height), (700, 130));
+        assert!(pasted.bytes.as_ref() == image.as_raw());
+    }
+}
+
+#[test]
+fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
+    let mut s = Session::new();
+    s.app.prefs.output = [Output::Clipboard; 2];
+    s.shot(12, true, true);
+    s.click("Edit capture");
+    let edited = s.app.doc.as_ref().unwrap().image.clone();
+    s.app.ocr = Some(Recognition {
+        text: "Test capture 4827".into(),
+        pending: None,
+        error: String::new(),
+    });
+    s.frame(vec![]);
+    s.click("Test capture 4827");
+    s.frame(vec![command_key(Key::A)]);
+    assert!(s.ctx.egui_wants_keyboard_input());
+    s.shot(98, false, false);
+    let latest = s.app.recent.snapshot()[0].image.clone();
+    for _ in 0..2 {
+        s.assert_image_copy(&latest, vec![Event::Copy]);
+    }
+    assert_eq!(s.app.ocr.as_ref().unwrap().text, "Test capture 4827");
+    s.click("Test capture 4827");
+    s.assert_image_copy(&edited, vec![command_key(Key::C), Event::Copy]);
+    assert!(Arc::ptr_eq(&edited, &s.app.doc.as_ref().unwrap().image));
+    s.click("Copy text");
+    assert_eq!(s.app.status, "Text copied");
+    assert!(s.app.copied_images.is_empty());
+}
+
+#[test]
+fn dashboard_and_editor_copy_only_pixels_even_for_an_ocr_capture() {
+    let mut s = Session::new();
+    s.shot(45, true, true);
+    s.shot(90, true, false);
+    s.click("Free capture  OCR");
+    let selected = s.app.recent.snapshot()[1].image.clone();
+    for _ in 0..2 {
+        s.assert_image_copy(&selected, vec![Event::Copy]);
+    }
+    s.click("Edit capture");
+    s.app
+        .doc
+        .as_mut()
+        .unwrap()
+        .add_label((25, 20), "Notes", 24, [255; 4])
+        .unwrap();
+    let edited = s.app.doc.as_ref().unwrap().image.clone();
+    assert!(!Arc::ptr_eq(&selected, &edited));
+    s.assert_image_copy(&edited, vec![command_key(Key::C)]);
+    s.assert_image_copy(&edited, vec![Event::Copy]);
+    assert!(s.app.ocr.is_none());
+}
+
+#[test]
+fn text_draft_still_supports_normal_text_copy() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::new(400, 200));
+    s.app.type_text(Some((5, 5)));
+    s.frame(vec![]);
+    s.frame(vec![Event::Text("My label".into())]);
+    s.frame(vec![command_key(Key::A)]);
+    let out = s.frame(vec![Event::Copy]);
+    assert!(
+        out.platform_output
+            .commands
+            .iter()
+            .any(|cmd| matches!(cmd, OutputCommand::CopyText(text) if text == "My label"))
+    );
+    assert!(s.app.copied_images.is_empty());
+}
+
 #[test]
 fn select_original_edit_and_resume_after_tray_capture() {
     let mut s = Session::new();

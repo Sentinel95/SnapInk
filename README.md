@@ -1,24 +1,24 @@
-# SnapInk 0.6.0
+# SnapInk 0.6.1
 
-SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR. This branch adds a macOS port for Apple silicon alongside the existing Windows app.
+SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR.
 
-## Download for Mac
+In the Windows dashboard and editor, **Ctrl+C** copies the image even if text is selected in the OCR panel. After a direct screenshot, repeated copies use the new screenshot until you interact with the editor again. Use **Capture + OCR** or **Copy text** when you want text. You can still copy selected text while typing a label.
+
+When SnapInk is in the tray, a regular capture already puts the image on the clipboard. Press **Ctrl+V** to paste it. The app in front handles **Ctrl+C** and can replace your screenshot with its own selection.
+
+## Apple silicon Macs
 
 SnapInk targets **macOS 13 Ventura or later on Apple silicon**.
 
-[Download SnapInk v0.6.0 for Mac (ZIP containing the DMG)](https://github.com/Sentinel95/SnapInk/actions/runs/51940397910/artifacts/17908518515). Sign in to GitHub to download the build. The link expires March 26, 2027. After that, use the build instructions below.
+Use **Command+C** for images in Dashboard and the editor. Choose **Copy text** for OCR results or press **Control+Shift+5** to capture text directly. With the app hidden, press **Command+V** to paste your screenshot.
 
-Extract the ZIP, open the DMG and drag SnapInk into Applications. This build is ad hoc signed and has no Apple Developer ID or notarization. macOS may block it on first launch.
-
-The SHA-256 checksum of `SnapInk-v0.6.0-macOS-arm64.dmg` is `822d96cde1cb4ea04cf530a407c3d5efd709fd7ead72743fe3b60eb28b465f43`.
-
-[Tests on macOS 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/51940397910/job/160589397053) passed all 33 Rust tests and native checks for the menu, shortcuts, hiding and reopening, app selection, text rendering, Vision OCR and clipboard. The build script also verified the app launch and mounted disk image. Screen capture permissions and launch at login still need a manual check.
+Open the DMG and drag SnapInk into Applications. This build is ad hoc signed and has no Apple Developer ID or notarization. macOS may block it on first launch.
 
 ## Test and build on a Mac
 
 1. Install Apple's Xcode Command Line Tools and stable Rust for Apple silicon from [rustup.rs](https://rustup.rs/). The first build needs internet access to download the locked dependencies.
 2. Double-click **Build SnapInk.command**, or run `bash macos/build.sh` from the extracted project directory in Terminal. Run this from your desktop with other copies of SnapInk closed. The native test briefly opens a window and registers Control+Option+Shift+F7 and F8 in sequence.
-3. The script runs the AppKit integration checks and Rust tests before building the app. It verifies the arm64 binary, deployment target, local signature, launch and disk image. On success, find `dist/SnapInk-v0.6.0-macOS-arm64.dmg` and drag SnapInk into Applications.
+3. The script runs the AppKit integration checks and Rust tests before building the app. It verifies the arm64 binary, deployment target, local signature, launch and disk image. On success, find `dist/SnapInk-v0.6.1-macOS-arm64.dmg` and drag SnapInk into Applications.
 
 Read [the Mac guide](macos/ReadMe.txt) for shortcuts, screen recording access and menu bar behavior. Use the [manual checklist](macos/Checks.md) to verify captures and sign-in on the target computer.
 
@@ -26,11 +26,7 @@ The remaining sections describe the Windows version.
 
 ## Run on Windows
 
-[Download SnapInk v0.6.0 for Windows x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.0/SnapInk-v0.6.0-Windows-x64.zip) | [Release notes](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.0)
-
 Exit any earlier version from the tray, extract the ZIP to a permanent folder and open **SnapInk.exe**. SnapInk works offline and needs no installer.
-
-The ZIP's SHA-256 checksum is `33d8849cd2417df71144a77d92fdc25702a2800115d1098445d5eca624f2f4fd`.
 
 ## Dashboard
 

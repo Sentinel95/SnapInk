@@ -258,12 +258,6 @@ impl App {
         let mut command = None;
         if keys && ctx.input(|i| i.key_pressed(Key::Enter)) {
             command = Some(Command::Edit);
-        } else if keys
-            && ctx.input(|i| {
-                i.events.contains(&Event::Copy) || (i.modifiers.command && i.key_pressed(Key::C))
-            })
-        {
-            command = Some(Command::Copy);
         }
         if keys && self.doc.is_some() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             dash.close();
@@ -447,10 +441,7 @@ impl App {
             Some(Command::Edit | Command::Original) => self.request_edit(shot, false, &ctx),
             Some(Command::Read) => self.request_edit(shot, true, &ctx),
             Some(Command::Copy) => {
-                self.status = match output::copy(output::Content::Image(&shot.image)) {
-                    Ok(()) => "Original image copied".into(),
-                    Err(e) => e,
-                };
+                self.copy_pixels(shot.image.clone(), "Original image copied");
             }
             Some(Command::Remove) => {
                 self.recent.remove(shot.id);

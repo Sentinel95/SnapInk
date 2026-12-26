@@ -1,4 +1,4 @@
-SnapInk 0.6.0 for Apple silicon
+SnapInk 0.6.1 for Apple silicon
 Target system: macOS 13 Ventura or newer, running natively on an Apple silicon Mac.
 
 Drag SnapInk into Applications. Launch it there before turning on start at login.
@@ -9,6 +9,11 @@ Press Control+Shift+4 to take a screenshot or Control+Shift+5 to copy recognized
 On first use, allow SnapInk under System Settings > Privacy & Security > Screen Recording
 (or Screen & System Audio Recording), then quit and reopen it. Recognition runs locally
 using Apple Vision. Use Command+V to paste.
+
+In Dashboard and the editor, Command+C copies the image even if OCR text
+is selected. After a direct screenshot, repeated copies use the new image
+until you interact with the editor again. Choose Copy text for OCR results.
+When SnapInk is hidden, Command+C belongs to the foreground app.
 
 Use Settings to change shortcuts or the preview and clipboard actions.
 Free capture lets you drag a rectangle. Fixed region saves the selected rectangle

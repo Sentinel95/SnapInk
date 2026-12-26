@@ -39,7 +39,7 @@ jobs:
             target/aarch64-apple-darwin/release
           key: snapink-1.101-arm64-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - name: Test, build and verify the signed disk image
-        run: bash macos/build.sh
+        run: SNAPINK_TEST_PASTEBOARD=1 bash macos/build.sh
       - uses: actions/upload-artifact@v6
         with:
           name: SnapInk-${{ matrix.os }}-arm64
