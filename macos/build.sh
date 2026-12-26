@@ -7,7 +7,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ]] || { echo "macOS 13 or newer is required."; exit 1; }
 command -v cargo >/dev/null || { echo "Install stable Rust from https://rustup.rs and retry."; exit 1; }
 xcrun --find clang >/dev/null
-rustc -vV | grep -q '^host: aarch64-apple-darwin$' || { echo "Use the native Apple silicon Rust toolchain."; exit 1; }
+target=aarch64-apple-darwin
+rustc -vV
+export CARGO_BUILD_TARGET="$target"
 export MACOSX_DEPLOYMENT_TARGET=13.0
 export CARGO_TARGET_DIR="$PWD/target"
 mkdir -p target dist
@@ -28,7 +30,7 @@ cargo test --release --locked -- --test-threads=1
 echo "Native and Rust tests passed. Building the release."
 cargo build --release --locked --bin SnapInk
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$work/SnapInk.iconset"
-install -m 755 "$CARGO_TARGET_DIR/release/SnapInk" "$exe"
+install -m 755 "$CARGO_TARGET_DIR/$target/release/SnapInk" "$exe"
 cp macos/Info.plist "$app/Contents/"
 xcrun clang -fobjc-arc macos/Icon.m -framework AppKit -framework CoreGraphics -o "$work/Icon"
 "$work/Icon" "$work/SnapInk.iconset"

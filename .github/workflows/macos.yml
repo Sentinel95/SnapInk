@@ -25,14 +25,17 @@ jobs:
           sw_vers
           test "$(uname -m)" = arm64
           xcrun --show-sdk-version
-          rustc -V
+          rustup toolchain install 1.101.0-aarch64-apple-darwin --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.101.0-aarch64-apple-darwin" >> "$GITHUB_ENV"
+          rustc -vV
           clang -fobjc-arc -fblocks -fsyntax-only macos/Bridge.m
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target/release
-          key: snapink-arm64-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+            target/aarch64-apple-darwin/release
+          key: snapink-1.101-arm64-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - name: Test, build and verify the signed disk image
         run: bash macos/build.sh
       - uses: actions/upload-artifact@v4
