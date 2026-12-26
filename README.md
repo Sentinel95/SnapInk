@@ -1,14 +1,14 @@
 # SnapInk 0.6.0
 
-SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR. This branch adds a macOS port for Apple silicon alongside the existing Windows app.
+SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR. It runs on Windows 11 x64 and Apple silicon Macs.
 
 ## Download for Mac
 
 SnapInk targets **macOS 13 Ventura or later on Apple silicon**.
 
-[Download SnapInk v0.6.0 for Mac (ZIP containing the DMG)](https://github.com/Sentinel95/SnapInk/actions/runs/51940397910/artifacts/17908518515). Sign in to GitHub to download the build. The link expires March 26, 2027. After that, use the build instructions below.
+[Download SnapInk-v0.6.0-macOS-arm64.dmg](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.0/SnapInk-v0.6.0-macOS-arm64.dmg) | [Release notes](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.0)
 
-Extract the ZIP, open the DMG and drag SnapInk into Applications. This build is ad hoc signed and has no Apple Developer ID or notarization. macOS may block it on first launch.
+Open the DMG and drag SnapInk into Applications. This build is ad hoc signed and has no Apple Developer ID or notarization. macOS may block it on first launch.
 
 The SHA-256 checksum of `SnapInk-v0.6.0-macOS-arm64.dmg` is `822d96cde1cb4ea04cf530a407c3d5efd709fd7ead72743fe3b60eb28b465f43`.
 
