@@ -1,4 +1,4 @@
-# SnapInk 0.6.2 for Windows
+# SnapInk
 
 SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR.
 
@@ -10,7 +10,8 @@ When SnapInk is in the tray, a regular capture already puts the image on the cli
 
 ## Downloads
 
-- [Windows x64 ZIP v0.6.2](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Windows-x64.zip) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.2)
+- [Windows 11 x64 installer v0.6.2](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Setup-x64.msi) · [Install or switch from the ZIP](#run-on-windows)
+- [Windows x64 portable ZIP v0.6.2](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Windows-x64.zip) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.2)
 - [Apple silicon DMG v0.6.1](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.1)
 
 ## Apple silicon Macs (0.6.1)
@@ -33,7 +34,29 @@ The remaining sections describe the Windows version.
 
 ## Run on Windows
 
-Exit any earlier version from the tray, extract the ZIP to a permanent folder and open **SnapInk.exe**. SnapInk works offline and needs no installer.
+Choose one Windows package. Both run offline and include the same v0.6.2 capture, OCR and editing features.
+
+### Install or switch from the portable ZIP
+
+1. Save edits and any captures you want to keep. Right-click the tray icon and choose **Exit SnapInk**. Closing the window leaves SnapInk running. Exiting clears the in-memory dashboard.
+2. Download the MSI above. It is unsigned. To check the download, run the command below from its folder and compare the result with the published SHA-256.
+3. Open the MSI and select **Next**. Optionally check **Also create a desktop shortcut**, then select **Next**, **Install** and **Finish**. Setup installs to `%LOCALAPPDATA%\Programs\SnapInk` for your Windows account and adds SnapInk to Start.
+4. Launch SnapInk from Start. Check your capture shortcuts and **Settings > Start in tray at sign-in**. Setup redirects an existing SnapInk tray startup entry to the installed copy. Your preferences remain in `%LOCALAPPDATA%\SnapInk\settings.json`.
+5. If switching from the ZIP, test a capture and paste it with **Ctrl+V**. Once satisfied, move any personal files out of the old extracted folder before deleting it. Setup leaves that folder alone.
+
+```powershell
+Get-FileHash .\SnapInk-v0.6.2-Setup-x64.msi -Algorithm SHA256
+```
+
+Expected SHA-256 for the published MSI is `D125475FD664B0E0917DDF14396A8226CCD1919E4B620A7F419B704C8CEFC00F`.
+
+### Upgrade or uninstall
+
+Exit SnapInk from the tray before running a newer MSI. Setup replaces the older MSI installation and blocks downgrades. To remove SnapInk, turn off **Start in tray at sign-in**, exit the app and choose **Windows Settings > Apps > Installed apps > SnapInk > Uninstall**. Your settings file and exported PNGs remain on disk.
+
+### Portable ZIP
+
+Extract the ZIP to a permanent folder and run **SnapInk.exe**. If you move the portable folder, disable startup first and enable it again from the new location.
 
 ## Dashboard
 
@@ -59,7 +82,7 @@ SnapInk keeps up to 12 captures in memory. Large captures can reduce that count.
 
 The tray menu closes when the pointer stays outside it and its submenus for about 350 ms. Move back into the menu during that interval to keep it open, or use Esc to dismiss it immediately. The menu releases focus when dismissed. A capture shortcut received while the menu is open closes the menu before the capture runs.
 
-Exit the older copy from its tray icon before launching this update. If the old menu is stuck, press Esc and use Settings > Exit SnapInk. The update keeps your shortcuts, capture mode and editor preferences. If you move the executable, turn startup off in the old copy, then turn it back on in the new one.
+If a tray menu stays open, press **Esc**, then right-click the icon again and choose **Exit SnapInk**.
 
 ## Quick start
 
@@ -140,3 +163,16 @@ cargo test --locked --release
 ```
 
 The default output is target/release/SnapInk.exe. Add --offline when all dependencies are cached. Tests include brief selection windows with synthetic pixels and English OCR checks. Run the optional live shortcut test on a normal Windows desktop with Ctrl+Alt+Shift+F8 through F10 free using `cargo test --locked --release hotkey_conflict -- --ignored`. To test pasting into a native Windows text field and copying an image, start with an empty clipboard and run `cargo test --locked --release paste_ocr_into_windows_edit -- --ignored`. This test refuses to write to a nonempty clipboard. Run the native menu regression test on an idle desktop with `cargo test --locked --release popup_releases_focus -- --ignored --test-threads=1`. It opens real popup menus and posts test messages to SnapInk windows only. The Windows SDK resource compiler embeds the Explorer icon when available.
+
+### Build and check the Windows installer
+
+Use Windows PowerShell with WiX Toolset 3 and its UI extension. Run the Rust tests and release build above first. From the repository root, set `-Wix` to the directory containing `candle.exe` and `light.exe` if WiX did not set the WIX environment variable.
+
+```powershell
+.\setup\msi\Build.ps1 -Wix "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
+.\setup\msi\Test-Plan.ps1
+```
+
+The output is `target\msi\SnapInk-v0.6.2-Setup-x64.msi`. The plan checks use Windows Installer without installing files. Run them on a clean Windows 11 x64 account to check the per-user path, both desktop shortcut choices, simulated Windows 10 rejection and downgrade protection. Use `-OfflineLink` only when Windows Installer validation is unavailable. It skips WiX validation. Rebuilt packages can have different hashes.
+
+For a new release, update the Cargo and MSI versions, generate a new ProductCode, keep the UpgradeCode stable and update the test package path. Verify installation, startup, upgrade and removal on a test account before publishing.

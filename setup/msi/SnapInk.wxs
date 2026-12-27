@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define App="SnapInk"?>
+  <?define AppKey="Software\SnapInk\MSI"?>
+  <Product Id="$(var.ProductCode)" Name="$(var.App)" Language="1033" Version="$(var.Version)"
+           Manufacturer="Sentinel95" UpgradeCode="7899D5FF-F300-4B4D-A470-5D23A0A28709">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" Platform="x64" Description="$(var.App) Setup"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of SnapInk is already installed." Schedule="afterInstallInitialize"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Condition Message="SnapInk requires 64-bit Windows 11 or later.">Installed OR (VersionNT64 AND WINDOWSBUILD &gt;= 22000)</Condition>
+    <Property Id="PREVIOUSRUN" Secure="yes">
+      <RegistrySearch Id="SnapInkRun" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="SnapInk" Type="raw" Win64="yes"/>
+    </Property>
+    <Property Id="WINDOWSBUILD">
+      <RegistrySearch Id="OSBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Win64="yes"/>
+    </Property>
+    <Icon Id="SnapInk.ico" SourceFile="$(var.Assets)\SnapInk.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="SnapInk.ico"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="DESKTOPSHORTCUT" Secure="yes">
+      <RegistrySearch Id="PreviousDesktop" Root="HKCU" Key="$(var.AppKey)" Name="Desktop" Type="raw" Win64="yes"/>
+    </Property>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder"><Directory Id="LocalPrograms" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="$(var.App)">
+            <Component Id="Editor" Guid="10ABCB02-BE9C-4208-AFF2-76F271492A08" Win64="yes">
+              <File Id="EditorExe" Name="$(var.App).exe" Source="$(var.EditorExe)" />
+              <File Id="Readme" Name="README.md" Source="$(var.Project)\README.md"/>
+              <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Location" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
+              <RemoveFolder Id="RemoveEditorFolder" On="uninstall"/>
+              <Shortcut Id="StartMenuLink" Directory="ProgramMenuFolder" Name="$(var.App)" Target="[#EditorExe]" WorkingDirectory="INSTALLFOLDER" Description="Open SnapInk"/>
+              <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\$(var.App).exe" Type="string" Value="[#EditorExe]"/>
+            </Component>
+            <Component Id="Startup" Guid="E58241FB-271E-460A-811B-FF1439B8272F" Win64="yes" Transitive="yes">
+              <Condition>PREVIOUSRUN AND PREVIOUSRUN &gt;&lt; "SnapInk.exe" AND PREVIOUSRUN &gt;&lt; "--tray"</Condition>
+              <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="SnapInk" Type="string" Value="&quot;[#EditorExe]&quot; --tray" KeyPath="yes"/>
+            </Component>
+            <Component Id="Desktop" Guid="614F2953-1D49-4319-9841-01347B745CEA" Win64="yes">
+              <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Desktop" Value="1" Type="string" KeyPath="yes"/>
+              <Shortcut Id="DesktopLink" Directory="DesktopFolder" Name="$(var.App)" Target="[#EditorExe]" WorkingDirectory="INSTALLFOLDER"/>
+            </Component>
+          </Directory>
+      </Directory>
+      </Directory><Directory Id="ProgramMenuFolder"/>
+      <Directory Id="DesktopFolder"/>
+    </Directory>
+    <Feature Id="EditorFeature" Title="$(var.App)" Level="1">
+      <ComponentRef Id="Editor"/><ComponentRef Id="Startup"/>
+    </Feature>
+    <Feature Id="DesktopFeature" Title="Desktop shortcut" Level="2">
+      <Condition Level="1">DESKTOPSHORTCUT = "1"</Condition>
+      <ComponentRef Id="Desktop"/>
+    </Feature>
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Assets)\side.bmp"/>
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Assets)\banner.bmp"/>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch SnapInk"/>
+    <CustomAction Id="OpenEditor" FileKey="EditorExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes"/>
+    <UI>
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9"/>
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12"/>
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes"/>
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal"/>
+      <Property Id="WixUI_Mode" Value="InstallDir"/>
+      <DialogRef Id="ErrorDlg"/><DialogRef Id="FatalError"/><DialogRef Id="FilesInUse"/>
+      <DialogRef Id="MsiRMFilesInUse"/><DialogRef Id="PrepareDlg"/><DialogRef Id="ProgressDlg"/>
+      <DialogRef Id="ResumeDlg"/><DialogRef Id="UserExit"/>
+      <Dialog Id="SnapInkOptions" Width="370" Height="270" Title="SnapInk Setup">
+        <Control Id="Header" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes" Text="WixUI_Bmp_Banner"/>
+        <Control Id="Heading" Type="Text" X="18" Y="14" Width="285" Height="18" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}Installation options"/>
+        <Control Id="Line" Type="Line" X="0" Y="44" Width="370" Height="0"/>
+        <Control Id="Location" Type="Text" X="20" Y="60" Width="330" Height="16" Text="{\WixUI_Font_Title}Install for your Windows account"/>
+        <Control Id="Path" Type="Text" X="20" Y="78" Width="330" Height="30" NoPrefix="yes" Text="[INSTALLFOLDER]"/>
+        <Control Id="Desktop" Type="CheckBox" X="20" Y="111" Width="324" Height="17" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Also create a desktop shortcut"/>
+        <Control Id="Register" Type="Text" X="20" Y="146" Width="330" Height="34" Text="Setup adds SnapInk to Start and keeps your capture shortcuts and sign-in preference."/>
+        <Control Id="Default" Type="Text" X="20" Y="185" Width="330" Height="40" Text="Save any open edits and quit SnapInk from the tray before installing. Capture history is cleared when you quit."/>
+        <Control Id="Bottom" Type="Line" X="0" Y="234" Width="370" Height="0"/>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back">
+          <Publish Event="NewDialog" Value="WelcomeDlg">1</Publish>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Next">
+          <Publish Event="AddLocal" Value="DesktopFeature" Order="1">DESKTOPSHORTCUT = "1"</Publish>
+          <Publish Event="Remove" Value="DesktopFeature" Order="2">NOT DESKTOPSHORTCUT</Publish>
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="3">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="SnapInkOptions">1</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="SnapInkOptions">NOT Installed</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2">Installed</Publish>
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenEditor" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = "1" AND NOT Installed</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="2">1</Publish>
+    </UI>
+    <UIRef Id="WixUI_Common"/>
+  </Product>
+</Wix>
+
