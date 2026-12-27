@@ -1,0 +1,42 @@
+name: Attach verified SnapInk 0.6.2 MSI
+on:
+  push:
+    branches: [build/msi-062]
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify installer and append to the Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          asset=SnapInk-v0.6.2-Setup-x64.msi
+          hash=d125475fd664b0e0917ddf14396a8226ccd1919e4b620a7f419b704c8cefc00f
+          gh api "repos/$GH_REPO/git/blobs/d03a914da0af48ba6dbff32bff2478f0612f7116" --jq .content | base64 -d > "$asset"
+          echo "$hash  $asset" | sha256sum -c -
+          if ! gh release view v0.6.2 --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+            gh release upload v0.6.2 "$asset"
+          fi
+          mkdir check
+          gh release download v0.6.2 -p "$asset" -D check
+          echo "$hash  check/$asset" | sha256sum -c -
+          gh release view v0.6.2 --json body --jq .body > previous.md
+          if ! grep -Fq "$hash" previous.md; then
+            cat > notes.md <<'EOF'
+          ## Windows 11 x64 installer
+          
+          [Download SnapInk Setup](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Setup-x64.msi) for a per-user installation with a Start menu entry and optional desktop shortcut. The unsigned MSI packages the same 0.6.2 app. The portable ZIP remains available.
+          
+          Save edits and exit SnapInk from the tray first. Quitting clears in-memory history. Run Setup, launch from Start and verify shortcuts before deleting your old portable folder. [Installation, upgrades and removal](https://github.com/Sentinel95/SnapInk#run-on-windows).
+          
+          EOF
+            printf '### MSI SHA-256\n\n' >> notes.md
+            echo "    $hash" >> notes.md
+            echo >> notes.md
+            cat previous.md >> notes.md
+            gh release edit v0.6.2 --notes-file notes.md
+          fi
