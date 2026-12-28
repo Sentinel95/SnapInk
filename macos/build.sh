@@ -23,13 +23,18 @@ echo "Checking SnapInk $version on macOS $(sw_vers -productVersion) arm64"
 plutil -lint macos/Info.plist
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' macos/Info.plist)" = "13.0"
 xcrun clang -fobjc-arc -fblocks -Werror=unguarded-availability-new -Werror=objc-method-access macos/Tests.m \
-    -framework AppKit -framework Vision -framework UniformTypeIdentifiers -framework Carbon -framework CoreGraphics -o "$work/NativeTests"
+    -framework AppKit -framework Vision -framework UniformTypeIdentifiers -framework Carbon -framework CoreGraphics -framework CoreText -o "$work/NativeTests"
 "$work/NativeTests"
 translator="$CARGO_TARGET_DIR/$target/release/Translator"
 bash macos/build-translator.sh "$translator"
-cargo test --release --locked --bin SnapInk -- --test-threads=1
+# Collect all independent failures in one run, but never package a failing build.
+cargo test --release --locked --bin SnapInk --no-run
+tests_failed=0
+cargo test --release --locked --bin SnapInk -- --test-threads=1 || tests_failed=1
 if [[ "${GITHUB_ACTIONS:-}" == true && "${SNAPINK_TEST_PASTEBOARD:-}" == 1 ]]; then
-    cargo test --release --locked --bin SnapInk mac_copy_pasteboard_after_ocr_selection -- --ignored --test-threads=1
+    cargo test --release --locked --bin SnapInk mac_copy_pasteboard_after_ocr_selection -- --ignored --test-threads=1 \
+        | tee "$work/pasteboard.log" || tests_failed=1
+    grep -Fq "test result: ok. 1 passed;" "$work/pasteboard.log" || tests_failed=1
 fi
 
 # The disposable runner checks the actual CPU model. A normal local build
@@ -57,10 +62,11 @@ if [[ "${GITHUB_ACTIONS:-}" == true || -n "${SNAPINK_TEST_MODEL:-}" ]]; then
         fi
         cargo test --release --locked --bin SnapInk -- --ignored --test-threads=1 --nocapture \
             offline::tests model_dashboard ocr_memory_cycle | tee "$work/model-tests.log"
-        grep -q "test result: ok. 6 passed;" "$work/model-tests.log"
+        grep -Fq "test result: ok. 6 passed;" "$work/model-tests.log"
     )
 fi
 
+[[ "$tests_failed" == 0 ]] || { echo "Tests failed. Stopping before packaging."; exit 1; }
 echo "Native and Rust tests passed. Building the release."
 cargo build --release --locked --bin SnapInk
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers" "$work/SnapInk.iconset"

@@ -5,14 +5,28 @@ static int lastAction = -1;
 void snap_action(int code) { lastAction=code; }
 void snap_region(int x,int y,int w,int h) { abort(); }
 void snap_result(const char *path,bool read,bool bg) { abort(); }
-static void chooseItem(NSMenuItem *selected, int code) {
-    assert(selected);
-    lastAction=-1;
-    [handler choose:selected];
+static void waitForAction(int code) {
     NSDate *until=[NSDate dateWithTimeIntervalSinceNow:3];
     while(lastAction!=code && until.timeIntervalSinceNow>0)
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
     assert(lastAction==code);
+}
+static void chooseItem(NSMenuItem *selected, int code) {
+    assert(selected && selected.target==handler && selected.tag==code);
+    lastAction=-1;
+    [handler choose:selected];
+    waitForAction(code);
+}
+static OSStatus simulateShortcut(UInt32 identifier) {
+    // Send the same Carbon event as a registered shortcut to SnapInk's
+    // handler only. No global keyboard input or screen permission needed.
+    EventRef event=NULL;
+    EventHotKeyID key={'SnIk',identifier};
+    assert(CreateEvent(NULL,kEventClassKeyboard,kEventHotKeyPressed,0,kEventAttributeNone,&event)==noErr);
+    assert(SetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,sizeof(key),&key)==noErr);
+    OSStatus result=hotKey(NULL,event,NULL);
+    ReleaseEvent(event);
+    return result;
 }
 
 int main(void) {
@@ -36,9 +50,20 @@ int main(void) {
         si_release(languageJSON);
         assert(!si_bind(2,6,52) && !si_bind(0,6,0));
         assert(si_bind(0,7,118));
+        UInt32 old=ids[0];
         assert(si_bind(0,7,119));
+        assert(si_bind(1,7,118));
+        UInt32 active=ids[1];
+        assert(!si_bind(1,7,0) && ids[1]==active);
         si_hide();
         assert(si_hidden() && !w.visible);
+        assert(simulateShortcut(old)==eventNotHandledErr);
+        for (int action=0;action<2;action++) {
+            lastAction=-1;
+            assert(simulateShortcut(ids[action])==noErr);
+            waitForAction(action);
+            assert(si_hidden() && !w.visible);
+        }
         NSMenuItem *chinese=[ocr itemWithTitle:@"Chinese (built in)"];
         chooseItem(chinese,(int)chinese.tag);
         assert(si_hidden() && !w.visible);
@@ -48,7 +73,7 @@ int main(void) {
         for(int i=0;i<4;i++) {
             chooseItem([[settings itemWithTitle:@"Capture mode"].submenu itemWithTag:10+i],10+i);
             for(int action=0;action<2;action++) {
-                chooseItem([statusItem.menu itemWithTag:action],action);
+                chooseItem([statusItem.menu itemAtIndex:2+action],action);
                 assert(si_hidden() && !w.visible && NSApp.activationPolicy==NSApplicationActivationPolicyAccessory);
             }
         }
@@ -77,7 +102,7 @@ int main(void) {
         [pb releaseGlobally];
         si_release(json);si_release(mask);free(pixels);
         si_stop();
-        assert(!keys[0] && !hotHandler && !statusItem);
+        assert(!keys[0] && !keys[1] && !hotHandler && !statusItem);
         puts("Menu, shortcuts, hide/reopen, app selection, text rendering, Vision and private pasteboard checks passed.");
     }
     return 0;

@@ -551,12 +551,10 @@ impl App {
                 }
                 capture::Event::Image(img, read) => {
                     #[cfg(windows)]
-                    let suppress = editor::parked_or_minimized(self.hwnd as _)
-                        || self.exit
-                        || ctx.input(|i| i.viewport().close_requested());
+                    let parked = editor::parked_or_minimized(self.hwnd as _);
                     #[cfg(target_os = "macos")]
-                    let suppress = editor::parked(self.hwnd as _);
-                    if suppress {
+                    let parked = editor::parked(self.hwnd as _);
+                    if parked || self.exit || ctx.input(|i| i.viewport().close_requested()) {
                         self.dashboard.shown = true;
                         continue;
                     }

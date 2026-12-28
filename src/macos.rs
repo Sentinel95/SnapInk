@@ -19,6 +19,7 @@ use std::{
 
 unsafe extern "C" {
     fn si_install(view: isize, quiet: bool);
+    #[cfg(not(test))]
     fn si_hidden() -> bool;
     fn si_hide();
     fn si_stop();
@@ -38,6 +39,7 @@ unsafe extern "C" {
     fn si_time(out: *mut u16);
     fn si_choose(kind: i32) -> *mut c_char;
     fn si_viewers() -> *mut c_char;
+    fn si_font_paths() -> *mut c_char;
     fn si_release(ptr: *mut u8);
     fn si_text(text: *const c_char, size: i32, wrap: u32, w: *mut u32, h: *mut u32) -> *mut u8;
     fn si_languages() -> *mut c_char;
@@ -75,6 +77,11 @@ pub fn viewers() -> Vec<(String, PathBuf)> {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
+pub fn font_paths() -> Vec<PathBuf> {
+    take(unsafe { si_font_paths() })
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
 pub mod editor {
     use super::*;
     pub fn install(view: isize, quiet: bool) {
@@ -103,6 +110,7 @@ pub mod native {
     pub fn choose(_: isize, save: bool) -> Result<Option<PathBuf>, String> {
         Ok(take(unsafe { si_choose(i32::from(save)) }).map(PathBuf::from))
     }
+    #[cfg(not(test))]
     pub fn choose_translation(_: isize) -> Result<Option<PathBuf>, String> {
         Ok(take(unsafe { si_choose(2) }).map(PathBuf::from))
     }
@@ -159,7 +167,7 @@ pub mod ocr {
     }
 
     pub fn recognize_in(img: RgbaImage, language: Tag) -> Result<String, String> {
-        let lines = tagged_regions(img, language)?;
+        let lines = vision(img, language)?;
         Ok(lines
             .into_iter()
             .map(|r| r.4)
@@ -169,6 +177,46 @@ pub mod ocr {
 
     pub fn regions(img: RgbaImage) -> Result<Vec<TextRegion>, String> {
         tagged_regions(img, Tag::default())
+    }
+
+    // Vision can miss a short label surrounded by a desktop of solid color.
+    // Discard only exact background pixels. Stop scanning as soon as the
+    // foreground cannot fit the bounded enlargement below.
+    fn sparse_crop(img: RgbaImage) -> (RgbaImage, u32, u32) {
+        let (w, h) = img.dimensions();
+        if w <= 1024 && h <= 128 {
+            return (img, 0, 0);
+        }
+        let bg = img[(0, 0)];
+        if img[(w - 1, h - 1)] != bg || img[(0, h - 1)] != bg || img[(w - 1, 0)] != bg {
+            return (img, 0, 0);
+        }
+        let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+        for (y, mut row) in img.rows().enumerate() {
+            let Some(a) = row.clone().position(|p| *p != bg) else {
+                continue;
+            };
+            let b = row.rposition(|p| *p != bg).unwrap();
+            left = left.min(a as u32);
+            right = right.max(b as u32 + 1);
+            top = top.min(y as u32);
+            bottom = y as u32 + 1;
+            if right - left > 1016 || bottom - top > 120 {
+                return (img, 0, 0);
+            }
+        }
+        if right == 0 {
+            return (img, 0, 0);
+        }
+        left = left.saturating_sub(4);
+        top = top.saturating_sub(4);
+        right = (right + 4).min(w);
+        bottom = (bottom + 4).min(h);
+        (
+            imageops::crop_imm(&img, left, top, right - left, bottom - top).to_image(),
+            left,
+            top,
+        )
     }
 
     // Tiny crops need space around the outermost glyphs. Keep this work
@@ -187,13 +235,20 @@ pub mod ocr {
             low = low.min(v);
             high = high.max(v);
         }
-        if high > low && high - low < 100 {
+        let low_contrast = high > low && high - low < 100;
+        let light_on_dark = low_contrast && gray(&img[(0, 0)]) == low && low < 128;
+        if low_contrast {
             for p in img.pixels_mut() {
                 let v = (u32::from(gray(p) - low) * 255 / u32::from(high - low)) as u8;
+                let v = if light_on_dark { 255 - v } else { v };
                 *p = image::Rgba([v, v, v, 255]);
             }
         }
-        let scale = if h < 60 { 4 } else { 2 };
+        let scale = if h < 60 || (light_on_dark && w <= 512) {
+            4
+        } else {
+            2
+        };
         let pad = 12;
         let mut padded = RgbaImage::from_pixel(w + 2 * pad, h + 2 * pad, img[(0, 0)]);
         imageops::replace(&mut padded, &img, pad.into(), pad.into());
@@ -207,6 +262,19 @@ pub mod ocr {
     }
 
     pub(crate) fn tagged_regions(img: RgbaImage, tag: Tag) -> Result<Vec<TextRegion>, String> {
+        let mut boxes = vision(img, tag)?;
+        // Only the explicit Chinese *translation* pass should skip unrelated
+        // labels. The OCR shortcut must still be able to copy Latin text and numbers.
+        if tag.as_str() == "zh-Hans-local" {
+            boxes.retain(|r| {
+                r.4.chars()
+                    .any(|c| matches!(c, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'))
+            });
+        }
+        Ok(boxes)
+    }
+
+    fn vision(img: RgbaImage, tag: Tag) -> Result<Vec<TextRegion>, String> {
         let (w, h) = img.dimensions();
         if w == 0 || h == 0 {
             return Err("Empty image.".into());
@@ -217,6 +285,8 @@ pub mod ocr {
         // dashboard translation. Each request drains its own autorelease pool.
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _job = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (img, left, top) = sparse_crop(img);
+        let (w, h) = img.dimensions();
         let (img, scale, pad) = prepare(img);
         let json = take(unsafe { si_ocr(img.as_ptr(), img.width(), img.height(), language) })
             .ok_or("Apple Vision could not read the image.")?;
@@ -229,14 +299,9 @@ pub mod ocr {
             *y = (*y / scale).saturating_sub(pad);
             *width = right.saturating_sub(*x);
             *height = bottom.saturating_sub(*y);
-            *width > 0
-                && *height > 0
-                && !text.trim().is_empty()
-                && !text.contains('\0')
-                && (tag.as_str() != "zh-Hans-local"
-                    || text
-                        .chars()
-                        .any(|c| matches!(c,'\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')))
+            *x += left;
+            *y += top;
+            *width > 0 && *height > 0 && !text.trim().is_empty() && !text.contains('\0')
         });
         if boxes.is_empty() {
             return Err("No text found. Try cropping closer to the text.".into());
@@ -247,6 +312,19 @@ pub mod ocr {
 
     #[cfg(test)]
     include!("ocr_tests.rs");
+
+    #[test]
+    fn sparse_label_restores_desktop_coordinates() {
+        let mut img = RgbaImage::from_pixel(2560, 1440, image::Rgba([35, 35, 35, 255]));
+        let text = "\u{4e2d}\u{6587}\u{6d4b}\u{8bd5}";
+        crate::native::label(&mut img, (533, 699), text, 16, [238, 238, 238, 255]).unwrap();
+        let boxes = regions(img).unwrap();
+        assert_eq!(boxes.len(), 1, "{boxes:?}");
+        let (x, y, w, h, label) = &boxes[0];
+        assert_eq!(label, text);
+        assert!(x.abs_diff(533) < 10 && y.abs_diff(699) < 10, "{boxes:?}");
+        assert!((45..=80).contains(w) && (8..=25).contains(h), "{boxes:?}");
+    }
 }
 pub mod capture {
     use super::*;
@@ -588,5 +666,107 @@ pub mod capture {
             assert!(matches!(rx.recv().unwrap(), Event::Copied(_)));
             assert!(rx.try_recv().is_err());
         }
+    }
+
+    #[test]
+    fn menu_language_ids_match_the_supported_recognizers() {
+        let choices = ocr::languages();
+        assert_eq!(choices[0].0, ocr::Tag::default());
+        for (index, (tag, label)) in choices.iter().enumerate() {
+            assert_eq!(ocr::language_id(*tag), index);
+            assert_eq!(ocr::language_by_id(index), Some(*tag));
+            assert_eq!(tag.label(), *label);
+        }
+        assert!(!language(1, usize::MAX));
+        assert!(ocr::language_by_id(choices.len()).is_none());
+    }
+
+    #[test]
+    fn parked_ocr_keeps_plain_text_in_every_mode() {
+        let (tx, rx) = mpsc::channel();
+        let ch = Channel {
+            tx,
+            ctx: Context::default(),
+        };
+        let recent = Recent::default();
+        let card = native::text_card("4827", 48).unwrap();
+        for mode in Mode::ALL {
+            let prefs = Prefs {
+                mode,
+                language: ocr::Tag::from("zh-Hans-local".to_owned()),
+                output: [Output::Preview; 2],
+                ..Prefs::default()
+            };
+            deliver(&ch, &recent, prefs, card.clone(), true, true, |content| {
+                let output::Content::Text(text) = content else {
+                    panic!("Expected plain text")
+                };
+                assert!(text.contains("4827"), "{text:?}");
+                Ok(())
+            });
+            assert!(matches!(
+                rx.try_recv().unwrap(),
+                Event::Recent {
+                    background: true,
+                    ..
+                }
+            ));
+            assert!(matches!(
+                rx.try_recv().unwrap(),
+                Event::Copied("Text copied")
+            ));
+            assert!(rx.try_recv().is_err());
+        }
+        let shots = recent.snapshot();
+        assert_eq!(shots.len(), Mode::ALL.len());
+        for (shot, mode) in shots.iter().zip(Mode::ALL.into_iter().rev()) {
+            assert!(shot.ocr);
+            assert_eq!(shot.mode, mode);
+            assert_eq!(*shot.image, card);
+        }
+    }
+
+    #[test]
+    fn failed_background_ocr_keeps_the_original_without_waking_the_editor() {
+        let (tx, rx) = mpsc::channel();
+        let ch = Channel {
+            tx,
+            ctx: Context::default(),
+        };
+        let recent = Recent::default();
+        for tag in [ocr::Tag::default(), ocr::Tag::from("xx-XX".to_owned())] {
+            let img = if tag == ocr::Tag::default() {
+                RgbaImage::from_pixel(320, 100, image::Rgba([255; 4]))
+            } else {
+                native::text_card("SnapInk 4827", 48).unwrap()
+            };
+            let prefs = Prefs {
+                language: tag,
+                output: [Output::Preview; 2],
+                ..Prefs::default()
+            };
+            deliver(&ch, &recent, prefs, img.clone(), true, true, |_| {
+                panic!("OCR failure wrote to clipboard")
+            });
+            let first = rx.try_recv().unwrap();
+            let error = rx.try_recv().unwrap();
+            assert!(matches!(
+                first,
+                Event::Recent {
+                    background: true,
+                    ..
+                }
+            ));
+            assert!(matches!(error, Event::Error(_)));
+            assert!(!wakes_ui(&first, false));
+            assert!(!wakes_ui(&error, false));
+            assert!(wakes_ui(&error, true));
+            assert!(rx.try_recv().is_err());
+            assert_eq!(*recent.snapshot()[0].image, img);
+        }
+        assert!(!wakes_ui(&Event::Copied("Text copied"), false));
+        assert!(!wakes_ui(&Event::Copied("Image copied"), false));
+        assert!(wakes_ui(&Event::Show, false));
+        assert!(wakes_ui(&Event::Quit, false));
     }
 }

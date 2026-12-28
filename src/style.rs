@@ -40,25 +40,25 @@ pub fn accent(ui: &Ui) -> Color32 {
 }
 pub fn install(ctx: &Context) {
     ctx.set_theme(ThemePreference::System);
-    #[cfg(windows)]
     {
         static FONTS: std::sync::OnceLock<FontDefinitions> = std::sync::OnceLock::new();
         ctx.set_fonts(
             FONTS
                 .get_or_init(|| {
                     let mut fonts = FontDefinitions::default();
-                    let folder =
-                        std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_default())
-                            .join("Fonts");
-                    for file in [
-                        "segoeui.ttf",
-                        "meiryo.ttc",
-                        "msyh.ttc",
-                        "malgun.ttf",
-                        "Nirmala.ttc",
-                        "LeelawUI.ttf",
-                    ] {
-                        if let Ok(bytes) = std::fs::read(folder.join(file)) {
+                    #[cfg(windows)]
+                    let files = {
+                        let folder =
+                            std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_default())
+                                .join("Fonts");
+                        ["segoeui.ttf", "meiryo.ttc", "msyh.ttc", "malgun.ttf",
+                            "Nirmala.ttc", "LeelawUI.ttf"].map(|file| folder.join(file))
+                    };
+                    #[cfg(target_os = "macos")]
+                    let files = crate::macos::font_paths();
+                    for path in files {
+                        let Some(file) = path.file_name().and_then(|n| n.to_str()) else { continue };
+                        if let Ok(bytes) = std::fs::read(&path) {
                             fonts
                                 .font_data
                                 .insert(file.into(), FontData::from_owned(bytes).into());

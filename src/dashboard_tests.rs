@@ -6,6 +6,18 @@ struct Session {
     events: mpsc::Sender<Notice>,
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_ocr_panel_can_display_chinese_text() {
+    let mut s = Session::new();
+    s.frame(vec![]);
+    assert!(
+        s.ctx
+            .fonts_mut(|fonts| fonts.has_glyphs(&FontId::proportional(14.), "中文测试")),
+        "The OCR panel needs a system font containing Simplified Chinese glyphs"
+    );
+}
+
 #[test]
 fn extracted_text_retries_original_capture_in_chinese() {
     let mut s = Session::new();
@@ -257,10 +269,15 @@ fn mac_copy_pasteboard_after_ocr_selection() {
     assert!(s.ctx.egui_wants_keyboard_input());
     let out = s.frame(vec![command_key(Key::C), Event::Copy]);
     assert!(s.app.copied_images.is_empty());
-    let selected = out.platform_output.commands.into_iter().find_map(|cmd| match cmd {
-        OutputCommand::CopyText(text) => Some(text),
-        _ => None,
-    }).expect("Cmd+C must copy the selected OCR text");
+    let selected = out
+        .platform_output
+        .commands
+        .into_iter()
+        .find_map(|cmd| match cmd {
+            OutputCommand::CopyText(text) => Some(text),
+            _ => None,
+        })
+        .expect("Cmd+C must copy the selected OCR text");
     assert_eq!(selected, "Test capture 4827");
     let mut cb = arboard::Clipboard::new().unwrap();
     output::copy(output::Content::Text(selected)).unwrap();
@@ -1105,7 +1122,11 @@ fn native_delete_undo_and_redo_respect_text_focus() {
     s.key(Key::Enter);
     s.frame(vec![command_key(Key::A)]);
     // The key labelled Delete on Apple keyboards sends Backspace.
-    let delete = if cfg!(target_os = "macos") { Key::Backspace } else { Key::Delete };
+    let delete = if cfg!(target_os = "macos") {
+        Key::Backspace
+    } else {
+        Key::Delete
+    };
     s.key(delete);
     assert!(s.app.draft.as_ref().unwrap().text.is_empty());
     assert_eq!(s.app.doc.as_ref().unwrap().image, annotated);
@@ -1114,7 +1135,9 @@ fn native_delete_undo_and_redo_respect_text_focus() {
     assert_eq!(s.app.doc.as_ref().unwrap().image, base);
     for (redo, expected) in [(false, annotated), (true, base)] {
         let mut event = command_key(Key::Z);
-        let Event::Key { modifiers, .. } = &mut event else { unreachable!() };
+        let Event::Key { modifiers, .. } = &mut event else {
+            unreachable!()
+        };
         modifiers.shift = redo;
         s.frame(vec![Event::ModifiersChanged(*modifiers), event]);
         assert_eq!(s.app.doc.as_ref().unwrap().image, expected);

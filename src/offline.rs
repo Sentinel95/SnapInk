@@ -89,7 +89,10 @@ fn worker_dir(path: &std::path::Path) -> Option<PathBuf> {
 
 fn valid_pack(path: &std::path::Path) -> bool {
     #[cfg(windows)]
-    if !matches!(path.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_))) {
+    if !matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))
+    ) {
         return false;
     }
     path.is_absolute()
@@ -419,10 +422,19 @@ mod tests {
     fn find_mac_worker_in_bundle_and_development_layouts() {
         use std::path::Path;
         for (exe, expected) in [
-            ("/Applications/SnapInk.app/Contents/MacOS/SnapInk", "/Applications/SnapInk.app/Contents/Helpers/SnapInkTranslate"),
-            ("/build/release/deps/SnapInk-123", "/build/release/Translator/SnapInkTranslate"),
+            (
+                "/Applications/SnapInk.app/Contents/MacOS/SnapInk",
+                "/Applications/SnapInk.app/Contents/Helpers/SnapInkTranslate",
+            ),
+            (
+                "/build/release/deps/SnapInk-123",
+                "/build/release/Translator/SnapInkTranslate",
+            ),
         ] {
-            assert_eq!(worker_dir(Path::new(exe)).unwrap().join(WORKER), Path::new(expected));
+            assert_eq!(
+                worker_dir(Path::new(exe)).unwrap().join(WORKER),
+                Path::new(expected)
+            );
         }
     }
 
@@ -430,6 +442,13 @@ mod tests {
     fn reject_relative_and_incomplete_packs() {
         assert!(!valid_pack(std::path::Path::new(MODEL)));
         assert!(!valid_pack(&std::env::current_exe().unwrap()));
+        let dir = std::env::temp_dir().join(format!("snapink-partial-pack-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join(MODEL);
+        std::fs::write(&file, b"GGUF").unwrap();
+        assert!(!valid_pack(&file));
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -458,6 +477,7 @@ mod tests {
     #[test]
     #[ignore = "Requires staged translation pack. Run serially with model tests."]
     fn blank_image_releases_worker() {
+        assert!(installed(), "This test requires the worker and model.");
         let cancel = AtomicBool::new(false);
         let blank = RgbaImage::from_pixel(320, 120, image::Rgba([255; 4]));
         let result = translate(&blank, ocr::Tag::default(), 0, &cancel);

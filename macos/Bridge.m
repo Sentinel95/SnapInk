@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <CoreText/CoreText.h>
 #import <Carbon/Carbon.h>
 #import <Vision/Vision.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -10,6 +11,27 @@ extern void snap_region(int,int,int,int);
 extern void snap_result(const char *,bool,bool);
 
 void si_release(void *p) { free(p); }
+// Resolve the installed files, including fonts managed by macOS in AssetsV2.
+// Do not fetch downloadable fonts or rely on a fixed system font directory.
+char *si_font_paths(void) {
+    @autoreleasepool {
+        NSMutableArray *paths = [NSMutableArray array];
+        CTFontRef base = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 14, NULL);
+        if (!base) return NULL;
+        for (NSString *sample in @[@"中", @"あ", @"한", @"ع", @"क", @"ก"]) {
+            CTFontRef font = CTFontCreateForString(base, (__bridge CFStringRef)sample,
+                                                  CFRangeMake(0, sample.length));
+            if (!font) continue;
+            NSURL *url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
+            CFRelease(font);
+            if (url.isFileURL && url.path.length && ![paths containsObject:url.path])
+                [paths addObject:url.path];
+        }
+        CFRelease(base);
+        NSData *json = [NSJSONSerialization dataWithJSONObject:paths options:0 error:nil];
+        return json ? strndup(json.bytes,json.length) : NULL;
+    }
+}
 void si_time(uint16_t *t) {
     time_t now = time(NULL);
     struct tm local = {0};
