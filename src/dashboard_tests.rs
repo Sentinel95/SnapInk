@@ -109,9 +109,10 @@ fn queued_preview_and_repeated_tray_shots_do_not_reopen_the_window() {
             })
             .unwrap();
     }
-    let output = s
+    let mut output = s
         .ctx
         .run_ui(RawInput::default(), |ui| s.app.process_events(ui.ctx()));
+    output.textures_delta.clear();
     let parked = editor::parked(s.app.hwnd as _);
     #[cfg(target_os = "macos")]
     editor::set_parked_for_test(false);
@@ -179,7 +180,11 @@ impl Session {
         };
         input.viewports.get_mut(&ViewportId::ROOT).unwrap().native_pixels_per_point =
             Some(self.pixels_per_point);
-        self.ctx.run_ui(input, |ui| self.app.render(ui))
+        let mut output = self.ctx.run_ui(input, |ui| self.app.render(ui));
+        // This headless harness inspects shapes and events. It has no GPU
+        // renderer to consume the frame's texture uploads and frees.
+        output.textures_delta.clear();
+        output
     }
     fn gesture(&mut self, from: Pos2, to: Pos2) {
         self.frame(vec![Event::PointerMoved(from)]);
@@ -1075,6 +1080,27 @@ fn mac_display_layout_sweep() {
                     s.size = size;
                     s.assert_bottom_actions();
                 }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_display_layout_runner_modes() {
+    // Additional low-resolution modes reported by the hosted Macs.
+    // At 640x480 even a full screen is smaller than the 790x490 minimum.
+    // Check the minimum content size there, without claiming desktop fit.
+    let mut s = Session::new();
+    s.shot(71, true, false);
+    for dashboard in [true, false] {
+        if !dashboard {
+            s.click("Edit capture");
+        }
+        for (width, height) in [(640, 480), (960, 540), (1024, 576), (1344, 756), (1344, 1008)] {
+            for chrome in [0, 110] {
+                s.size = vec2(width.max(790) as f32, (height - chrome).max(490) as f32);
+                s.assert_bottom_actions();
             }
         }
     }

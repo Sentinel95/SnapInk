@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, xcode-27]
+        os: [macos-15, macos-latest, xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -57,10 +57,10 @@ jobs:
           rustup toolchain install 1.101.0-aarch64-apple-darwin --profile minimal --no-self-update
           export RUSTUP_TOOLCHAIN=1.101.0-aarch64-apple-darwin
           cargo test --locked --bin SnapInk -- \
-            mac_display_layout_sweep macbook_neo_retina_drag_zoom_and_png \
+            mac_display_layout_sweep mac_display_layout_runner_modes macbook_neo_retina_drag_zoom_and_png \
             bottom_actions_are_ordered mac_ocr_panel_can_display_chinese_text \
             move_from_empty_space selected_box_moves v_moves_first_annotation \
             text_shortcut_double_click add_text_drag_undo_redo delete_while_dragging \
             drag_zoomed_and_panned_label native_delete_undo original_zoom_copy_save \
             translated_zoom_bounds translated_zoom_pan_fit --test-threads=1 | tee "$RUNNER_TEMP/display.log"
-          grep -Fq "test result: ok. 15 passed;" "$RUNNER_TEMP/display.log"
+          grep -Fq "test result: ok. 16 passed;" "$RUNNER_TEMP/display.log"
