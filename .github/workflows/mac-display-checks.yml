@@ -1,0 +1,66 @@
+name: Mac display and editor verification
+on:
+  push:
+    branches: [build/mac-display-checks]
+permissions:
+  contents: read
+jobs:
+  layout:
+    if: github.repository == 'Sentinel95/SnapInk'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Report host and Vision language support
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          cat > "$RUNNER_TEMP/host.m" <<'OBJC'
+          #import <AppKit/AppKit.h>
+          #import <Vision/Vision.h>
+          int main(void) {
+            @autoreleasepool {
+              [NSApplication sharedApplication];
+              for (NSScreen *screen in NSScreen.screens) {
+                CGDirectDisplayID display = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+                NSArray *modes=CFBridgingRelease(CGDisplayCopyAllDisplayModes(display,NULL));
+                for (id value in modes) {
+                  CGDisplayModeRef m=(__bridge CGDisplayModeRef)value;
+                  printf("Available mode: %zux%zu (%zux%zu pixels)\n", CGDisplayModeGetWidth(m),CGDisplayModeGetHeight(m),CGDisplayModeGetPixelWidth(m),CGDisplayModeGetPixelHeight(m));
+                }
+              }
+              for (int fast=0; fast<=1; fast++) {
+                VNRecognizeTextRequest *r=[VNRecognizeTextRequest new];
+                r.recognitionLevel=fast ? VNRequestTextRecognitionLevelFast : VNRequestTextRecognitionLevelAccurate;
+                NSArray *langs=[r supportedRecognitionLanguagesAndReturnError:NULL];
+                NSLog(@"Vision %@ supported languages: %@", fast ? @"fast" : @"accurate", [langs componentsJoinedByString:@", "]);
+              }
+            }
+            return 0;
+          }
+          OBJC
+          xcrun clang -fobjc-arc "$RUNNER_TEMP/host.m" -framework Vision -framework AppKit -framework CoreGraphics -o "$RUNNER_TEMP/host"
+          "$RUNNER_TEMP/host"
+      - name: Check layouts and interactions separately from the OCR engine
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.101.0-aarch64-apple-darwin --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=1.101.0-aarch64-apple-darwin
+          cargo test --locked --bin SnapInk -- \
+            mac_display_layout_sweep macbook_neo_retina_drag_zoom_and_png \
+            bottom_actions_are_ordered mac_ocr_panel_can_display_chinese_text \
+            move_from_empty_space selected_box_moves v_moves_first_annotation \
+            text_shortcut_double_click add_text_drag_undo_redo delete_while_dragging \
+            drag_zoomed_and_panned_label native_delete_undo original_zoom_copy_save \
+            translated_zoom_bounds translated_zoom_pan_fit --test-threads=1 | tee "$RUNNER_TEMP/display.log"
+          grep -Fq "test result: ok. 15 passed;" "$RUNNER_TEMP/display.log"
