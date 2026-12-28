@@ -2,8 +2,8 @@ param(
     [switch]$OfflineLink,
     [string]$Wix = "$env:WIX\bin",
     [string]$Out = "$PSScriptRoot\..\..\target\msi",
-    [string]$Version = '0.9.6',
-    [string]$ProductCode = 'FAAD10E3-A435-46EC-B15A-FB88171F46CF'
+    [string]$Version = '0.9.9',
+    [string]$ProductCode = '82E27D83-77F8-42B9-82B3-3C157A8AC61B'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing

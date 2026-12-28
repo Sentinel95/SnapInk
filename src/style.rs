@@ -214,6 +214,14 @@ pub fn tool_button(ui: &mut Ui, tool: Tool, chosen: bool, wide: bool) -> bool {
         p.line_segment([a, b], s);
     };
     match tool {
+        Tool::Move => {
+            for dir in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y] {
+                let tip = c + dir * 9.;
+                line(c, tip);
+                line(tip, tip - dir * 3. + dir.rot90() * 3.);
+                line(tip, tip - dir * 3. - dir.rot90() * 3.);
+            }
+        }
         Tool::Arrow => {
             line(pt(-7., 7.), pt(7., -7.));
             line(pt(0., -7.), pt(7., -7.));
@@ -274,7 +282,11 @@ pub fn tool_button(ui: &mut Ui, tool: Tool, chosen: bool, wide: bool) -> bool {
         );
     }
     res.on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(tool.title())
+        .on_hover_text(if tool == Tool::Text {
+            "Text (T) • Double-click to edit, V to move, Delete to remove"
+        } else {
+            tool.title()
+        })
         .clicked()
 }
 

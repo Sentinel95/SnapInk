@@ -135,7 +135,9 @@ struct App {
     width: i32,
     font: i32,
     stroke: Vec<Pos2>,
-    moving_text: Option<view::TextDrag>,
+    moving_layer: Option<view::LayerDrag>,
+    selected_layer: Option<usize>,
+    ignore_layer_release: bool,
     zoom: f32,
     pan: Vec2,
     draft: Option<Draft>,
@@ -143,6 +145,10 @@ struct App {
     status: String,
 }
 struct Draft {
+    editing: Option<usize>,
+    field_id: Option<Id>,
+    font: i32,
+    clipped: bool,
     point: Option<(u32, u32)>,
     text: String,
     focus: bool,
@@ -231,7 +237,9 @@ impl App {
             width: 4,
             font: 32,
             stroke: vec![],
-            moving_text: None,
+            moving_layer: None,
+            selected_layer: None,
+            ignore_layer_release: false,
             zoom: 1.,
             pan: Vec2::ZERO,
             draft: None,
@@ -245,7 +253,8 @@ impl App {
     }
     fn invalidate(&mut self) {
         self.direct_copy_id = None;
-        self.moving_text = None;
+        self.selected_layer = None;
+        self.moving_layer = None;
         self.stroke.clear();
         self.texture = None;
         self.ocr = None;
@@ -460,11 +469,42 @@ impl App {
     }
     fn type_text(&mut self, point: Option<(u32, u32)>) {
         self.draft = Some(Draft {
+            editing: None,
+            font: self.font,
+            clipped: false,
+            field_id: None,
             point,
             text: String::new(),
             focus: true,
             error: String::new(),
         });
+    }
+    fn edit_selected_text(&mut self) {
+        let Some(index) = self.selected_layer else { return };
+        let Some((text, font)) = self.doc.as_ref().and_then(|d| d.label_text(index)) else { return };
+        self.draft = Some(Draft {
+            editing: Some(index),
+            font,
+            clipped: text.is_none(),
+            field_id: None,
+            point: None,
+            text: text.unwrap_or_default().to_owned(),
+            focus: true,
+            error: String::new(),
+        });
+    }
+    fn select_tool(&mut self, tool: Tool) {
+        self.moving_layer = None;
+        if tool != Tool::Move {
+            self.selected_layer = None;
+        }
+        self.tool = tool;
+        self.stroke.clear();
+        if tool == Tool::Highlight {
+            self.swatch = 1
+        } else if tool != Tool::Move && self.swatch == 1 {
+            self.swatch = 0
+        }
     }
     fn process_events(&mut self, ctx: &Context) {
         while let Ok(event) = self.events.try_recv() {
@@ -566,15 +606,33 @@ impl App {
             && capture::hide(self.worker, self.hwnd)
         {
             Popup::close_all(ctx);
-            self.moving_text = None;
+            self.moving_layer = None;
             self.settings_open = false;
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
     }
     fn input(&mut self, ctx: &Context) {
-        if self.moving_text.is_some() {
+        let plain = |key| ctx.input(|i| {
+            i.focused && i.modifiers.is_none() && i.events.iter().any(|event| {
+                matches!(event, Event::Key { key: k, pressed: true, modifiers, repeat: false, .. }
+                    if *k == key && modifiers.is_none())
+            })
+        });
+        if !self.dashboard.shown && matches!(self.tool, Tool::Text | Tool::Move) && self.draft.is_none()
+            && !self.settings_open && !Popup::is_any_open(ctx)
+            && !ctx.egui_wants_keyboard_input() && plain(Key::Delete)
+            && let Some(index) = self.selected_layer
+            && let Some(doc) = self.doc.as_mut()
+            && doc.delete_layer(index)
+        {
+            self.ignore_layer_release = self.moving_layer.is_some();
+            self.invalidate();
+            ctx.request_repaint();
+            return;
+        }
+        if self.moving_layer.is_some() {
             if self.dashboard.shown || ctx.input(|i| !i.focused || i.key_pressed(Key::Escape)) {
-                self.moving_text = None;
+                self.moving_layer = None;
             }
             return;
         }
@@ -612,9 +670,20 @@ impl App {
                 .any(|e| matches!(e, Event::PasteImage(_) | Event::Paste(_)))
         }) || key(Key::V)
         {
-            self.paste()
+            self.paste();
+            return;
         }
         if self.dashboard.shown || self.doc.is_none() {
+            return;
+        }
+        if plain(Key::V) && self.tool != Tool::Move {
+            self.select_tool(Tool::Move);
+        }
+        if plain(Key::T) && self.tool != Tool::Text {
+            self.select_tool(Tool::Text);
+        }
+        if plain(Key::Enter) && matches!(self.tool, Tool::Text | Tool::Move) && self.selected_layer.is_some() {
+            self.edit_selected_text();
             return;
         }
         if key(Key::S) {
@@ -631,6 +700,7 @@ impl App {
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.ocr = None;
+            self.selected_layer = None;
             self.stroke.clear()
         }
     }
@@ -722,18 +792,13 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 3.;
                     for tool in Tool::ALL {
                         if tool_button(ui, tool, self.tool == tool, wide) {
-                            self.moving_text = None;
-                            self.tool = tool;
-                            self.stroke.clear();
-                            if tool == Tool::Highlight {
-                                self.swatch = 1
-                            } else if self.swatch == 1 {
-                                self.swatch = 0
-                            }
+                            self.select_tool(tool);
                         }
                     }
                     ui.add_space(12.);
-                    if !matches!(self.tool, Tool::Crop | Tool::Blackout) {
+                    if self.tool == Tool::Move {
+                        ui.strong("Move (V)");
+                    } else if !matches!(self.tool, Tool::Crop | Tool::Blackout) {
                         for (i, color) in SWATCHES.into_iter().enumerate() {
                             let (r, res) = ui.allocate_exact_size(vec2(23., 28.), Sense::click());
                             ui.painter().circle(
@@ -793,6 +858,12 @@ impl App {
                         ui.weak(format!("{} x {} px", doc.image.width(), doc.image.height()));
                         ui.add_space(9.);
                     }
+                    if !self.dashboard.shown && self.moving_layer.is_none()
+                        && self.selected_layer.and_then(|i| self.doc.as_ref()?.label_text(i)).is_some()
+                        && ui.button("Edit text").on_hover_text("Edit the selected label   Enter").clicked()
+                    {
+                        self.edit_selected_text();
+                    }
                     let hints = format!(
                         "{}     /     {} for OCR",
                         self.prefs.shortcuts[0].label(),
@@ -802,14 +873,20 @@ impl App {
                         self.status.as_str()
                     } else if self.dashboard.shown {
                         "Right-click a capture or its preview for more options."
-                    } else if self.moving_text.is_some() {
-                        "Release to place text    /    Esc to cancel"
+                    } else if self.moving_layer.is_some() {
+                        "Release to place   /   Delete to remove   /   Esc to cancel"
+                    } else if self.doc.is_some() && self.tool == Tool::Move {
+                        "Drag anywhere inside the box   /   Esc to deselect"
                     } else if self.doc.is_some() && self.tool == Tool::Text {
-                        "Click to add text    /    Drag a label to move it"
+                        if self.selected_layer.is_some() {
+                            "Enter to edit   /   V to move   /   Delete to remove"
+                        } else {
+                            "V to move   /   Click to add text   /   Double-click to edit"
+                        }
                     } else if self.worker != 0 && self.active.contains(&false) {
                         "Shortcut unavailable. Open Settings to choose another."
                     } else if self.doc.is_some() {
-                        "Scroll to zoom    /    Right-drag to pan"
+                        "V to move   /   Scroll to zoom   /   Right-drag to pan"
                     } else {
                         &hints
                     };

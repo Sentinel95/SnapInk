@@ -50,12 +50,15 @@ fn close_installed(target:&std::path::Path, timeout:u32)->bool {
             let mut pid=0;
             if GetWindowThreadProcessId(hwnd,&mut pid)==0 {continue}
             let handle=OpenProcess(0x100000 | 0x1000,0,pid); // synchronize and query limited
-            if handle==0 {return false}
+            // A tray in a different security context may not belong to this
+            // install. Never signal it or block unrelated copies. InstallValidate
+            // still checks the actual target for any remaining file locks.
+            if handle==0 {continue}
             let mut len=buf.len() as u32;
             let read=QueryFullProcessImageNameW(handle,1,buf.as_mut_ptr(),&mut len)!=0;
             let matches=read && PathBuf::from(OsString::from_wide(&buf[..len as usize]))
                 .as_os_str().eq_ignore_ascii_case(target.as_os_str());
-            let mut ok=read;
+            let mut ok=true;
             if matches {
                 let mut current=0;
                 GetWindowThreadProcessId(hwnd,&mut current);

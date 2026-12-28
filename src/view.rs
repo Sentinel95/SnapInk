@@ -1,6 +1,7 @@
 use super::*;
 
-pub(super) struct TextDrag {
+pub(super) struct LayerDrag {
+    was_selected: bool,
     index: usize,
     bounds: Rect,
     grab: Vec2,
@@ -227,7 +228,7 @@ impl App {
         let fit = (pad.width() / size.x)
             .min(pad.height() / size.y)
             .clamp(0.001, 1.);
-        if response.hovered() && self.stroke.is_empty() && self.moving_text.is_none() {
+        if response.hovered() && self.stroke.is_empty() && self.moving_layer.is_none() {
             let delta = ui.input(|i| i.smooth_scroll_delta.y);
             if delta != 0. {
                 let next = (self.zoom * (delta * 0.003).exp()).clamp(1., 16.);
@@ -239,7 +240,7 @@ impl App {
         let scale = fit * self.zoom;
         let pan = response.dragged_by(PointerButton::Secondary)
             || response.dragged_by(PointerButton::Middle);
-        if pan && self.moving_text.is_none() {
+        if pan && self.moving_layer.is_none() {
             self.pan += response.drag_delta()
         }
         let bound = ((size * scale - pad.size()) * 0.5).max(Vec2::ZERO);
@@ -278,34 +279,49 @@ impl App {
                 i.pointer.press_origin(),
             )
         });
-        if self.tool == Tool::Text {
+        if matches!(self.tool, Tool::Text | Tool::Move) {
+            let moving = self.tool == Tool::Move;
             if self.draft.is_some()
                 || self.settings_open
                 || ui.input(|i| i.key_pressed(Key::Escape) || !i.focused)
             {
-                self.moving_text = None;
+                self.moving_layer = None;
+                return;
+            }
+            if pressed {
+                self.ignore_layer_release = false;
+            } else if self.ignore_layer_release {
+                if !down {
+                    self.ignore_layer_release = false;
+                }
                 return;
             }
             let painter = p.with_clip_rect(area.intersect(rect));
             let widget = |r: Rect| Rect::from_min_max(to_ui(r.min), to_ui(r.max));
-            if pressed
+            if moving && response.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::Move);
+            }
+            if moving && pressed
                 && response.contains_pointer()
                 && let Some(q) = origin.or(pos)
                 && rect.contains(q)
-                && let Some((index, bounds)) = doc.hit_label(to_img(q))
+                && let Some((index, bounds)) = doc.hit_layer(to_img(q), 3. / scale, self.selected_layer)
             {
-                self.moving_text = Some(TextDrag {
+                let was_selected = self.selected_layer == Some(index);
+                self.selected_layer = Some(index);
+                self.moving_layer = Some(LayerDrag {
+                    was_selected,
                     index,
                     bounds,
                     grab: to_img(q) - bounds.min,
-                    erased: image_texture(ui.ctx(), &doc.label_patch(index, None)),
+                    erased: image_texture(ui.ctx(), &doc.layer_patch(index, None)),
                     preview: None,
                 });
             }
-            if let Some(drag) = &mut self.moving_text {
+            if let Some(drag) = &mut self.moving_layer {
                 ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                 let Some(q) = ui.input(|i| i.pointer.interact_pos()) else {
-                    self.moving_text = None;
+                    self.moving_layer = None;
                     return;
                 };
                 let target = (to_img(q) - drag.grab)
@@ -319,7 +335,7 @@ impl App {
                     if drag.preview.as_ref().map(|p| p.0) != Some(dest) {
                         drag.preview = Some((
                             dest,
-                            image_texture(ui.ctx(), &doc.label_patch(drag.index, Some(dest))),
+                            image_texture(ui.ctx(), &doc.layer_patch(drag.index, Some(dest))),
                         ));
                     }
                     painter.image(
@@ -332,27 +348,53 @@ impl App {
                 label_outline(&painter, dest_rect);
                 if released || !down {
                     let index = drag.index;
-                    self.moving_text = None;
-                    if released && self.doc.as_mut().unwrap().move_label(index, dest) {
+                    let edit = drag.was_selected && doc.label_text(index).is_some()
+                        && response.double_clicked_by(PointerButton::Primary);
+                    self.moving_layer = None;
+                    if edit {
+                        self.edit_selected_text();
+                    } else if released && self.doc.as_mut().unwrap().move_layer(index, dest) {
                         self.invalidate();
+                        self.selected_layer = Some(index);
                     }
                     ui.ctx().request_repaint();
                 }
                 return;
             }
+            if let Some(bounds) = self.selected_layer.and_then(|i| doc.layer_bounds(i)) {
+                label_outline(&painter, widget(bounds));
+            }
             if !pan
                 && let Some(q) = response.hover_pos()
                 && rect.contains(q)
-                && let Some((_, bounds)) = doc.hit_label(to_img(q))
+                && let Some((index, bounds)) = if moving {
+                    doc.hit_layer(to_img(q), 3. / scale, self.selected_layer)
+                } else {
+                    doc.hit_label(to_img(q))
+                }
             {
-                ui.ctx().set_cursor_icon(CursorIcon::Grab);
-                label_outline(&painter, widget(bounds));
+                if moving {
+                    ui.ctx().set_cursor_icon(CursorIcon::Grab);
+                } else if response.clicked_by(PointerButton::Primary) {
+                    let edit = self.selected_layer == Some(index)
+                        && response.double_clicked_by(PointerButton::Primary);
+                    self.selected_layer = Some(index);
+                    if edit {
+                        self.edit_selected_text();
+                    }
+                    ui.ctx().request_repaint();
+                }
+                if self.selected_layer != Some(index) {
+                    label_outline(&painter, widget(bounds));
+                }
                 return;
             }
             if response.clicked_by(PointerButton::Primary)
                 && let Some(q) = pos
                 && rect.contains(q)
             {
+                self.selected_layer = None;
+                if moving { return; }
                 let point = to_img(q);
                 self.type_text(Some((
                     (point.x as u32).min(img.width() - 1),
@@ -438,25 +480,37 @@ impl App {
         let Some(mut draft) = self.draft.take() else {
             return;
         };
-        let new = draft.point.is_none();
+        let editing = draft.editing.is_some();
+        let new = !editing && draft.point.is_none();
         let mut cancel = false;
         let mut apply = false;
         let modal = Modal::new(Id::unique("type")).show(ctx, |ui| {
             ui.set_width(420.);
-            ui.heading(if new {
+            ui.heading(if editing {
+                "Edit text label"
+            } else if new {
                 "Text to image"
             } else {
                 "New text label"
             });
-            if new {
+            if draft.clipped {
+                ui.weak("This label was cropped. Type replacement text or cancel to keep the visible part.");
+            } else if editing {
+                ui.weak("Update the text or font size. The label keeps its color.");
+            } else if new {
                 ui.weak("Create a new image with black text on white.");
             } else {
-                ui.weak("After adding text, drag it on the image to position it.");
+                ui.weak("After adding text, press V to move it.");
             }
             ui.add_space(6.);
+            // Keep text-field undo history local to this draft, including after crops.
+            let field_id = *draft.field_id.get_or_insert_with(|| {
+                Id::unique(("label-input", ctx.cumulative_frame_nr()))
+            });
             let text = ui.add_sized(
                 [418., 126.],
                 TextEdit::multiline(&mut draft.text)
+                    .id(field_id)
                     .hint_text("Type or paste text here...")
                     .char_limit(6000),
             );
@@ -469,11 +523,11 @@ impl App {
             }
             ui.horizontal(|ui| {
                 ui.label("Font size");
-                ui.add(DragValue::new(&mut self.font).range(10..=144).suffix(" px"));
+                ui.add(DragValue::new(&mut draft.font).range(10..=144).suffix(" px"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     apply = primary(
                         ui,
-                        if new { "Create image" } else { "Add text" },
+                        if editing { "Apply" } else if new { "Create image" } else { "Add text" },
                         vec2(105., 33.),
                     )
                     .clicked();
@@ -484,21 +538,32 @@ impl App {
         if cancel || modal.should_close() {
             return;
         }
-        if apply && !draft.text.trim().is_empty() {
-            let result = if let Some(point) = draft.point {
+        if apply && draft.text.trim().is_empty() {
+            draft.error = "Enter text before applying.".into();
+        } else if apply {
+            let result = if let Some(index) = draft.editing {
+                let Some(doc) = self.doc.as_mut() else { return };
+                doc.edit_label(index, &draft.text, draft.font)
+            } else if let Some(point) = draft.point {
                 let Some(doc) = self.doc.as_mut() else { return };
                 doc.add_label(
                     point,
                     &draft.text,
-                    self.font,
+                    draft.font,
                     SWATCHES[self.swatch].to_array(),
                 )
             } else {
-                native::text_card(&draft.text, self.font).map(|img| self.load(img))
+                native::text_card(&draft.text, draft.font).map(|img| self.load(img))
             };
             match result {
                 Ok(()) => {
+                    if !editing {
+                        self.font = draft.font;
+                    }
                     self.invalidate();
+                    self.selected_layer = draft.editing.or_else(|| {
+                        draft.point.and_then(|_| self.doc.as_ref()?.last_label())
+                    });
                     ctx.request_repaint();
                     return;
                 }

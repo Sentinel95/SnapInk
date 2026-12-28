@@ -1,4 +1,4 @@
-param([string]$MsiPath = "$PSScriptRoot\..\..\target\msi\SnapInk-v0.9.6-Setup-x64.msi", [string]$ExtractedAction)
+param([string]$MsiPath = "$PSScriptRoot\..\..\target\msi\SnapInk-v0.9.9-Setup-x64.msi", [string]$ExtractedAction)
 $ErrorActionPreference='Stop'
 $msi=(Resolve-Path -LiteralPath $MsiPath).Path
 $wi=New-Object -ComObject WindowsInstaller.Installer

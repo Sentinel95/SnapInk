@@ -519,6 +519,10 @@ fn add_text_drag_undo_redo_and_resume_from_dashboard() {
     s.gesture(from, from);
     assert!(s.app.draft.is_none());
     s.gesture(from, from + vec2(110., 38.));
+    assert_eq!(s.app.doc.as_ref().unwrap().image, start, "T must not move labels");
+    s.key(Key::V);
+    assert_eq!(s.app.tool, Tool::Move);
+    s.gesture(from, from + vec2(110., 38.));
     let end = s.app.doc.as_ref().unwrap().image.clone();
     assert_ne!(start, end);
     assert_eq!(s.app.recent.snapshot()[0].image, original);
@@ -543,7 +547,7 @@ fn drag_zoomed_and_panned_label_cancel_then_clamp() {
     let mut s = Session::new();
     s.app
         .load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
-    s.app.tool = Tool::Text;
+    s.app.tool = Tool::Move;
     let d = s.app.doc.as_mut().unwrap();
     d.add_label((150, 93), "Move", 24, [0, 0, 0, 255]).unwrap();
     let original = d.image.clone();
@@ -562,7 +566,7 @@ fn drag_zoomed_and_panned_label_cancel_then_clamp() {
     s.frame(vec![pointer(from, true)]);
     let target = from + vec2(77., 40.);
     s.frame(vec![Event::PointerMoved(target)]);
-    assert!(s.app.moving_text.is_some());
+    assert!(s.app.moving_layer.is_some());
     assert_eq!(s.app.doc.as_ref().unwrap().image, original);
     let escape = |pressed| Event::Key {
         key: Key::Escape,
@@ -573,7 +577,7 @@ fn drag_zoomed_and_panned_label_cancel_then_clamp() {
     };
     s.frame(vec![escape(true)]);
     s.frame(vec![escape(false), pointer(target, false)]);
-    assert!(s.app.moving_text.is_none());
+    assert!(s.app.moving_layer.is_none());
     assert!(s.app.draft.is_none());
     assert_eq!(s.app.doc.as_ref().unwrap().image, original);
     s.gesture(from, from + vec2(100., 40.));
@@ -995,4 +999,201 @@ fn bottom_actions_are_ordered_and_visible_at_minimum_size() {
             right = rect.right();
         }
     }
+}
+#[test]
+fn label_keys_respect_text_focus_escape_and_document_changes() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+    s.app.tool = Tool::Pen;
+    s.app.type_text(Some((15, 20)));
+    s.frame(vec![]);
+    s.key(Key::T);
+    s.key(Key::V);
+    assert_eq!(s.app.tool, Tool::Pen);
+    s.click("Cancel");
+    s.key(Key::T);
+    let d = s.app.doc.as_mut().unwrap();
+    d.add_label((160, 90), "Original", 30, [0, 0, 0, 255]).unwrap();
+    let original = d.image.clone();
+    let at = pos2(365., 290.);
+    s.gesture(at, at);
+    assert_eq!(s.app.selected_layer, Some(0));
+    s.key(Key::Escape);
+    s.key(Key::Delete);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+    s.app.selected_layer = Some(0);
+    s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+    assert_eq!(s.app.selected_layer, None);
+    s.key(Key::Enter);
+    assert!(s.app.draft.is_none());
+}
+
+#[test]
+fn text_shortcut_double_click_apply_cancel_and_delete() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+    let d = s.app.doc.as_mut().unwrap();
+    d.add_label((15, 20), "First", 24, [255, 0, 0, 255]).unwrap();
+    let first = d.image.clone();
+    d.add_label((160, 90), "Second", 30, [0, 0, 255, 255]).unwrap();
+    let both = d.image.clone();
+    s.frame(vec![]);
+    s.key(Key::T);
+    assert_eq!(s.app.tool, Tool::Text);
+    let at = pos2(365., 290.);
+    s.gesture(at, at);
+    assert_eq!(s.app.selected_layer, Some(1));
+    assert!(s.app.draft.is_none());
+    s.gesture(at, at);
+    let draft = s.app.draft.as_ref().expect("double click should edit");
+    assert_eq!(draft.text, "Second");
+    assert_eq!(draft.font, 30);
+    s.frame(vec![]);
+    s.key(Key::Delete);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, both);
+    s.frame(vec![command_key(Key::A)]);
+    s.frame(vec![Event::Text("Changed".into())]);
+    assert_eq!(s.app.draft.as_ref().unwrap().text, "Changed");
+    s.click("Cancel");
+    assert_eq!(s.app.doc.as_ref().unwrap().image, both);
+    s.key(Key::Enter);
+    let draft = s.app.draft.as_mut().unwrap();
+    assert_eq!(draft.text, "Second");
+    draft.font = 21;
+    s.frame(vec![command_key(Key::A)]);
+    s.frame(vec![Event::Text("Hello\nWorld".into())]);
+    s.click("Apply");
+    let d = s.app.doc.as_ref().unwrap();
+    assert_eq!(d.label_text(1), Some((Some("Hello\nWorld"), 21)));
+    let edited = d.image.clone();
+    assert_ne!(edited, both);
+    s.click("Edit text");
+    assert_eq!(s.app.draft.as_ref().unwrap().text, "Hello\nWorld");
+    s.click("Cancel");
+    assert_eq!(s.app.selected_layer, Some(1));
+    s.key(Key::Delete);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, first);
+    s.key(Key::Delete);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, first);
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, edited);
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, both);
+    s.history_icon(true);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, edited);
+    s.history_icon(true);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, first);
+}
+
+#[test]
+fn delete_while_dragging_only_removes_grabbed_label() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+    let d = s.app.doc.as_mut().unwrap();
+    d.add_label((20, 30), "Keep", 24, [0, 0, 0, 255]).unwrap();
+    let keep = d.image.clone();
+    d.add_label((160, 90), "Delete", 24, [255, 0, 0, 255]).unwrap();
+    let original = d.image.clone();
+    s.frame(vec![]);
+    s.key(Key::V);
+    let pointer = |pos, pressed| Event::PointerButton {
+        pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE,
+    };
+    let start = pos2(365., 290.);
+    let end = pos2(225., 230.);
+    s.frame(vec![Event::PointerMoved(start)]);
+    s.frame(vec![pointer(start, true)]);
+    s.frame(vec![Event::PointerMoved(end)]);
+    assert!(s.app.moving_layer.is_some());
+    s.key(Key::Delete);
+    s.frame(vec![pointer(end, false)]);
+    assert!(s.app.moving_layer.is_none() && s.app.draft.is_none());
+    assert_eq!(s.app.doc.as_ref().unwrap().image, keep);
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+    s.gesture(start, end);
+    assert_eq!(s.app.selected_layer, Some(1));
+    s.key(Key::Delete);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, keep);
+}
+
+#[test]
+fn v_moves_first_annotation_and_never_draws_on_empty_space() {
+    for tool in [Tool::Pen, Tool::Arrow, Tool::Box, Tool::Highlight, Tool::Blackout] {
+        let mut s = Session::new();
+        s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+        s.app.select_tool(tool);
+        s.frame(vec![]);
+        let a = pos2(245., 230.);
+        s.gesture(a, a + vec2(90., 40.));
+        let before = s.app.doc.as_ref().unwrap().image.clone();
+        let bounds = s.app.doc.as_ref().unwrap().layer_bounds(0).unwrap();
+        let mut release = command_key(Key::V);
+        if let Event::Key { pressed, .. } = &mut release {
+            *pressed = false;
+        }
+        s.frame(vec![command_key(Key::V), release]);
+        assert_eq!(s.app.tool, tool);
+        s.key(Key::V);
+        assert_eq!(s.app.tool, Tool::Move);
+        s.gesture(pos2(480., 360.), pos2(390., 280.));
+        assert_eq!(s.app.doc.as_ref().unwrap().image, before);
+        assert!(s.app.draft.is_none());
+        let delta = vec2(100., 60.);
+        let grab = a + vec2(1., 1.);
+        s.gesture(grab, grab + delta);
+        let doc = s.app.doc.as_ref().unwrap();
+        assert_eq!(doc.layer_bounds(0), Some(bounds.translate(delta)), "{tool:?}");
+        assert_ne!(doc.image, before);
+        s.history_icon(false);
+        assert_eq!(s.app.doc.as_ref().unwrap().image, before);
+        s.history_icon(true);
+        s.gesture(grab + delta, grab + delta);
+        s.key(Key::Delete);
+        assert!(s.app.doc.as_ref().unwrap().layer_bounds(0).is_none());
+        s.key(Key::T);
+        assert_eq!(s.app.tool, Tool::Text);
+    }
+}
+
+#[test]
+fn move_from_empty_space_inside_annotation_bounds() {
+    for tool in [Tool::Box, Tool::Arrow, Tool::Pen] {
+        let mut s = Session::new();
+        s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+        s.app.select_tool(tool);
+        s.frame(vec![]);
+        let a = pos2(245., 230.);
+        s.gesture(a, a + vec2(100., 70.));
+        s.key(Key::V);
+        let before = s.app.doc.as_ref().unwrap().layer_bounds(0).unwrap();
+        let grab = a + vec2(20., 50.);
+        let delta = vec2(65., 30.);
+        s.gesture(grab, grab + delta);
+        assert_eq!(s.app.doc.as_ref().unwrap().layer_bounds(0), Some(before.translate(delta)), "{tool:?}");
+        s.gesture(grab + delta, grab);
+        assert_eq!(s.app.doc.as_ref().unwrap().layer_bounds(0), Some(before));
+    }
+}
+
+#[test]
+fn selected_box_moves_even_when_grabbed_over_another_stroke() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+    let doc = s.app.doc.as_mut().unwrap();
+    doc.draw(Tool::Box, &[pos2(20., 20.), pos2(140., 130.)], 3., Color32::RED);
+    doc.draw(Tool::Pen, &[pos2(50., 70.), pos2(120., 70.)], 4., Color32::BLUE);
+    let outline = doc.layer_bounds(0).unwrap();
+    let stroke = doc.layer_bounds(1);
+    s.frame(vec![]);
+    s.key(Key::V);
+    let edge = pos2(215., 245.);
+    s.gesture(edge, edge);
+    assert_eq!(s.app.selected_layer, Some(0));
+    let grab = pos2(275., 259.);
+    let delta = vec2(80., 10.);
+    s.gesture(grab, grab + delta);
+    let doc = s.app.doc.as_ref().unwrap();
+    assert_eq!(doc.layer_bounds(1), stroke);
+    assert_eq!(doc.layer_bounds(0), Some(outline.translate(delta)));
 }

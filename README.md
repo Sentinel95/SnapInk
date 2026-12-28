@@ -6,7 +6,7 @@ Capture a region or window, annotate the screenshot, and copy text with on-devic
 
 | Download | What you need |
 | --- | --- |
-| [SnapInk v0.9.6 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.6/SnapInk-v0.9.6-Setup-x64.msi) | 29.07 MB MSI. Includes the translation engine and Chinese OCR. |
+| [SnapInk v0.9.9 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-Setup-x64.msi) | 29.08 MB MSI. Includes the translation engine and Chinese OCR. |
 | [Optional offline translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) | 1.13 GB from [Tencent on Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF). Keep the file on a local drive, then choose **Dashboard → Languages → Select pack**. |
 | [SnapInk v0.6.1 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) | The new offline translation features are Windows-only. |
 
@@ -18,15 +18,17 @@ Select text in **Extracted text** and press **Ctrl+C** to copy the selection. Us
 
 When SnapInk is in the tray, a regular capture already puts the image on the clipboard. Press **Ctrl+V** to paste it. The app in front handles **Ctrl+C** and can replace your screenshot with its own selection.
 
-## Windows 0.9.6
+## Windows 0.9.9
 
-The Windows installer now closes the running installed copy before checking for files in use. Portable copies in other folders are left alone.
+In **Edit capture**, press **V** to move an annotation. Drag anywhere in its selection box, even between pen strokes or inside a hollow shape. Press **Esc** to deselect it when marks overlap. Press **T** to add or edit text. [See all editing shortcuts](#move-annotations-and-edit-text).
+
+The Windows installer asks the installed copy to exit before checking for files in use. It leaves portable copies in other folders alone and skips tray processes it cannot inspect. Save your edits before upgrading.
 
 Zoom either Dashboard image with **+**, **-** or the wheel. Drag to pan and choose **Fit** to reset. Switching between the original and translation keeps your position. At the bottom, **Copy image** and **Save image** use the entire visible version at full resolution. Saving creates a PNG. In the editor, **OCR**, **Copy** and **Save PNG** are together at the bottom right.
 
 When you request image translation, SnapInk starts opening the local model while OCR reads the image. The translator waits until OCR finishes before allocating its inference buffers. On larger CPUs it can use up to eight threads for input and six for generation. The worker exits after the translation. Standard OCR keeps its models ready for five seconds between captures, then frees them. Your existing language pack still works.
 
-SnapInk 0.9.6 for Windows keeps the Hy-MT2 1.8B translation model optional. Both Dashboard and the editor translate on the PC. The previous online translation options have been removed.
+SnapInk 0.9.9 for Windows keeps the Hy-MT2 1.8B translation model optional. Both Dashboard and the editor translate on the PC. The previous online translation options have been removed.
 
 ### Do I need the translation pack?
 
@@ -91,16 +93,16 @@ Use Windows 11 x64. The MSI includes Chinese OCR and the translation engine. The
 ### Install or switch from the portable ZIP
 
 1. Save edits and any captures you want to keep. For a portable copy, right-click the tray icon and choose **Exit SnapInk**. Closing the window leaves SnapInk running. Exiting clears the in-memory dashboard.
-2. Use the SnapInk 0.9.6 MSI. It is unsigned. To check the download, run the command below from its folder and compare the result with the published SHA-256.
+2. Use the SnapInk 0.9.9 MSI. It is unsigned. To check the download, run the command below from its folder and compare the result with the published SHA-256.
 3. Open the MSI and select **Next**. Optionally check **Also create a desktop shortcut**, then select **Next**, **Install** and **Finish**. Setup installs to `%LOCALAPPDATA%\Programs\SnapInk` for your Windows account and adds SnapInk to Start.
 4. Launch SnapInk from Start. Check your capture shortcuts and **Settings > Start in tray at sign-in**. Setup redirects an existing SnapInk tray startup entry to the installed copy. Your preferences remain in `%LOCALAPPDATA%\SnapInk\settings.json`.
 5. If switching from the ZIP, test a capture and paste it with **Ctrl+V**. Once satisfied, move any personal files out of the old extracted folder before deleting it. Setup leaves that folder alone.
 
 ```powershell
-Get-FileHash .\SnapInk-v0.9.6-Setup-x64.msi -Algorithm SHA256
+Get-FileHash .\SnapInk-v0.9.9-Setup-x64.msi -Algorithm SHA256
 ```
 
-The published v0.9.6 Windows MSI has SHA-256 `f0d53d4659f2977d8e2392b54a6051f7595abb5727a8f62ebf7c7ae910d0dc6b`.
+The published v0.9.9 Windows MSI has SHA-256 `eb84e4ff37d0a0229dc901d50159b16feb1151426e4c94200f21279d2662e0e7`.
 
 ### Upgrade or uninstall
 
@@ -197,13 +199,15 @@ Close the editor with **X** to keep it in the notification area. Click the tray 
 - Ctrl+Z undoes the last edit and Ctrl+Y redoes it. The app keeps a limited undo history for the current image only.
 - **Copy** (Ctrl+C) copies the edited image. **Save PNG** (Ctrl+S) writes the full-resolution result. Save before opening another image, opening another preview, creating a text image or quitting. These actions replace or discard the current document without a prompt.
 
-## Move text on a screenshot
+## Move annotations and edit text
 
-1. Choose **Text**, click the image, type a label and click **Add text**.
-2. With **Text** selected, point at the label to see its outline. Drag it into position and release. Press **Esc** during a drag to cancel.
-3. Use the curved left arrow (**Ctrl+Z**) to undo a move or the curved right arrow (**Ctrl+Y**) to redo it. Each drag counts as one edit.
+1. In **Edit capture**, press **T** or choose the **T** icon. Click an empty spot, type a label and choose **Add text**.
+2. Press **V** to activate **Move**. Drag a text label, pen stroke, arrow, box outline, highlight or blackout. Grab anywhere inside its selection box, including empty space or the outline. The selected box takes priority over overlapping marks. Press **Esc** to deselect it before choosing another mark. Press **Esc** during a drag to cancel. Choose a drawing tool or press **T** to leave Move mode. **Ctrl+V** still pastes.
+3. Double-click a label, or select it and choose **Edit text** or press **Enter**. Change the wording or font size, then choose **Apply**. **Cancel** leaves the label unchanged. A partially cropped label opens with a blank replacement field so cropped text stays hidden.
+4. Press **Delete** to remove the selected annotation, even during a drag. Inside a text field, Delete edits the field. Press **Esc** on the canvas to deselect.
+5. Use **Ctrl+Z** to undo or **Ctrl+Y** to redo a change. Each edit, move or deletion is a single step.
 
-You can switch tools and return to **Text** to move earlier labels. Use **Back to editor** from Dashboard to resume the same document. Labels remain movable while that document is open. Saved PNGs and clipboard images contain the finished pixels, so reopening them won't restore movable labels.
+Moving or deleting a blackout exposes the pixels underneath. Check the result before sharing. Crop changes the image boundary and can be undone. Use **Back to editor** from Dashboard to resume the same document. Annotations remain movable while that document is open. Saved PNGs and clipboard images contain the finished pixels, so reopening them won't restore movable labels.
 
 ## Text
 
@@ -254,6 +258,6 @@ Use Windows PowerShell with WiX Toolset 3 and its UI extension. Run the Rust tes
 .\setup\msi\Test-Plan.ps1
 ```
 
-The output is `target\msi\SnapInk-v0.9.6-Setup-x64.msi`. Run `setup\msi\Test-Upgrade.ps1` to test installer sequencing, exit handling and file replacement with hidden test processes in temporary folders. The plan checks use Windows Installer without installing files. Run them on a clean Windows 11 x64 account to check the per-user path, both desktop shortcut choices, simulated Windows 10 rejection and downgrade protection. Use `-OfflineLink` only when Windows Installer validation is unavailable. It skips WiX validation. Rebuilt packages can have different hashes.
+The output is `target\msi\SnapInk-v0.9.9-Setup-x64.msi`. Run `setup\msi\Test-Upgrade.ps1` to test installer sequencing, exit handling and file replacement with hidden test processes in temporary folders. The plan checks use Windows Installer without installing files. Run them on a clean Windows 11 x64 account to check the per-user path, both desktop shortcut choices, simulated Windows 10 rejection and downgrade protection. Use `-OfflineLink` only when Windows Installer validation is unavailable. It skips WiX validation. Rebuilt packages can have different hashes.
 
 For a new release, update the Cargo and MSI versions, generate a new ProductCode, keep the UpgradeCode stable and update the test package path. Verify installation, startup, upgrade and removal on a test account before publishing.
