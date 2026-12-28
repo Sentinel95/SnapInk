@@ -1,0 +1,1021 @@
+确定	OK
+确认	Confirm
+取消	Cancel
+取消操作	Cancel action
+关闭	Close
+关闭窗口	Close window
+关闭所有窗口	Close all windows
+打开	Open
+打开文件	Open file
+打开文件夹	Open folder
+打开方式	Open with
+选择打开方式	Choose how to open
+始终使用此应用	Always use this app
+仅此一次	Just once
+返回	Back
+退出	Exit
+退出程序	Exit app
+退出登录	Sign out
+退出账号	Sign out
+退出应用	Quit app
+是	Yes
+否	No
+同意	Agree
+我同意	I agree
+不同意	Disagree
+接受	Accept
+拒绝	Decline
+允许	Allow
+不允许	Don't allow
+始终允许	Always allow
+暂不允许	Not now
+仅在使用时允许	Allow while in use
+继续	Continue
+继续使用	Keep using
+跳过	Skip
+下一步	Next
+上一步	Back
+完成	Done
+保存	Save
+立即保存	Save now
+保存为	Save as
+另存为	Save as
+保存到本地	Save locally
+保存更改	Save changes
+保存修改	Save changes
+是否保存更改	Save changes?
+放弃更改	Discard changes
+不保存	Don't save
+应用	Apply
+应用程序	Applications
+重置	Reset
+恢复默认设置	Restore defaults
+恢复默认	Reset to default
+默认	Default
+重试	Retry
+重新尝试	Try again
+再试一次	Try again
+稍后再试	Try again later
+请稍后再试	Please try again later
+稍后提醒我	Remind me later
+不再提醒	Don't remind me again
+不再显示	Don't show again
+下次再说	Maybe later
+稍后再说	Maybe later
+暂不	Not now
+知道了	Got it
+我知道了	Got it
+好的	OK
+了解更多	Learn more
+查看更多	See more
+查看详情	View details
+显示更多	Show more
+显示全部	Show all
+查看全部	View all
+显示	Show
+隐藏	Hide
+展开	Expand
+收起	Collapse
+更多	More
+更多选项	More options
+详细信息	Details
+详情	Details
+帮助	Help
+帮助中心	Help center
+联系我们	Contact us
+联系客服	Contact support
+在线客服	Live support
+反馈	Feedback
+意见反馈	Send feedback
+关于	About
+关于我们	About us
+版本	Version
+版本号	Version number
+当前版本	Current version
+最新版本	Latest version
+检查更新	Check for updates
+发现新版本	New version available
+更新	Update
+立即更新	Update now
+稍后更新	Update later
+自动更新	Automatic updates
+更新中	Updating
+正在更新	Updating
+更新完成	Update complete
+更新失败	Update failed
+已是最新版本	Already up to date
+已是最新版	Up to date
+下载	Download
+立即下载	Download now
+下载中	Downloading
+正在下载	Downloading
+下载完成	Download complete
+下载失败	Download failed
+下载速度	Download speed
+下载管理	Downloads
+下载地址	Download link
+安装	Install
+立即安装	Install now
+安装中	Installing
+正在安装	Installing
+安装成功	Installation successful
+安装失败	Installation failed
+安装完成	Installation complete
+卸载	Uninstall
+重新安装	Reinstall
+重启	Restart
+立即重启	Restart now
+稍后重启	Restart later
+重新启动	Restart
+重新打开	Reopen
+刷新	Refresh
+重新加载	Reload
+加载中	Loading
+正在加载	Loading
+加载失败	Failed to load
+加载完成	Loading complete
+加载更多	Load more
+已加载全部	All items loaded
+请稍候	Please wait
+请稍等	Please wait
+请耐心等待	Please wait
+正在处理	Processing
+处理成功	Success
+处理失败	Processing failed
+操作成功	Success
+操作失败	Action failed
+操作已取消	Action canceled
+操作过于频繁	Too many attempts
+操作频繁	Too many requests
+系统繁忙	System busy
+服务器繁忙	Server busy
+发生错误	An error occurred
+出现错误	An error occurred
+未知错误	Unknown error
+系统错误	System error
+错误	Error
+警告	Warning
+提示	Notice
+温馨提示	Reminder
+重要提示	Important notice
+注意事项	Things to note
+成功	Success
+失败	Failed
+异常	Error
+正常	Normal
+已完成	Completed
+未完成	Incomplete
+已取消	Canceled
+无法打开	Can't open
+无法访问	Access unavailable
+拒绝访问	Access denied
+没有权限	No permission
+权限不足	Insufficient permissions
+权限设置	Permissions
+需要权限	Permission required
+开启权限	Grant permission
+操作超时	Operation timed out
+请求超时	Request timed out
+请求失败	Request failed
+连接	Connect
+连接中	Connecting
+正在连接	Connecting
+已连接	Connected
+已断开连接	Disconnected
+未连接	Not connected
+断开连接	Disconnect
+重新连接	Reconnect
+正在重新连接	Reconnecting
+连接成功	Connected
+连接失败	Connection failed
+连接超时	Connection timed out
+无法连接到服务器	Can't connect to server
+无法连接服务器	Can't connect to server
+服务器错误	Server error
+服务器维护中	Server under maintenance
+网络	Network
+网络设置	Network settings
+网络连接	Network connection
+网络连接失败	Network connection failed
+网络连接异常	Network connection issue
+网络错误	Network error
+网络异常	Network problem
+网络不可用	Network unavailable
+网络不稳定	Unstable connection
+网络已断开	Network disconnected
+请检查网络连接	Check your network connection
+请检查您的网络连接	Check your network connection
+请检查网络设置	Check your network settings
+无网络连接	No network connection
+在线	Online
+离线	Offline
+设置	Settings
+设定	Settings
+系统设置	System settings
+通用设置	General settings
+通用	General
+常规	General
+高级	Advanced
+高级设置	Advanced settings
+更多设置	More settings
+个人设置	Personal settings
+基本设置	Basic settings
+偏好设置	Preferences
+选项	Options
+配置	Configuration
+管理	Manage
+管理设备	Manage devices
+设备	Device
+我的设备	My devices
+安全	Security
+安全中心	Security center
+隐私	Privacy
+隐私设置	Privacy settings
+隐私政策	Privacy policy
+用户协议	User agreement
+服务条款	Terms of service
+用户协议和隐私政策	User agreement and privacy policy
+我已阅读并同意	I have read and agree to
+语言	Language
+语言设置	Language settings
+选择语言	Choose language
+切换语言	Change language
+简体中文	Simplified Chinese
+繁体中文	Traditional Chinese
+中文	Chinese
+英文	English
+英语	English
+日语	Japanese
+韩语	Korean
+跟随系统	Use system setting
+外观	Appearance
+个性化	Personalization
+主题	Theme
+主题设置	Theme settings
+深色模式	Dark mode
+浅色模式	Light mode
+深色	Dark
+浅色	Light
+字体	Font
+字体大小	Font size
+字号	Font size
+文字大小	Text size
+分辨率	Resolution
+显示设置	Display settings
+屏幕	Screen
+窗口	Window
+全屏	Full screen
+全屏模式	Full-screen mode
+退出全屏	Exit full screen
+窗口模式	Windowed mode
+最小化	Minimize
+最大化	Maximize
+置顶	Pin to top
+取消置顶	Unpin
+总是置顶	Always on top
+开机启动	Start at login
+开机自动启动	Start automatically at login
+后台运行	Run in background
+系统托盘	System tray
+任务栏	Taskbar
+快捷键	Shortcuts
+快捷键设置	Keyboard shortcuts
+键盘	Keyboard
+鼠标	Mouse
+鼠标灵敏度	Mouse sensitivity
+声音	Sound
+音量	Volume
+系统音量	System volume
+静音	Mute
+取消静音	Unmute
+麦克风	Microphone
+摄像头	Camera
+扬声器	Speakers
+通知	Notifications
+通知设置	Notification settings
+消息通知	Message notifications
+新消息通知	New message notifications
+允许通知	Allow notifications
+关闭通知	Turn off notifications
+开启通知	Turn on notifications
+免打扰	Do not disturb
+勿扰模式	Do not disturb
+消息免打扰	Mute notifications
+振动	Vibration
+开启	Turn on
+启用	Enable
+禁用	Disable
+已开启	On
+已关闭	Off
+已启用	Enabled
+已禁用	Disabled
+自动	Automatic
+手动	Manual
+自定义	Custom
+推荐	Recommended
+请选择	Please select
+选择	Select
+选择文件	Choose file
+选择文件夹	Choose folder
+选择图片	Select image
+选择日期	Select date
+全部	All
+全部选择	Select all
+全选	Select all
+取消全选	Deselect all
+取消选择	Deselect
+反选	Invert selection
+批量操作	Bulk actions
+添加	Add
+新建	New
+创建	Create
+新建文件夹	New folder
+新建文件	New file
+文件	File
+文件夹	Folder
+文件名	File name
+文件类型	File type
+文件大小	File size
+文件路径	File path
+文件位置	File location
+打开文件所在位置	Open file location
+保存位置	Save location
+路径	Path
+名称	Name
+类型	Type
+大小	Size
+修改日期	Date modified
+创建时间	Created
+更新时间	Updated
+排序方式	Sort by
+按时间排序	Sort by time
+按名称排序	Sort by name
+升序	Ascending
+降序	Descending
+桌面	Desktop
+文档	Documents
+最近使用	Recent
+最近打开	Recently opened
+收藏夹	Favorites
+回收站	Recycle Bin
+清空回收站	Empty Recycle Bin
+删除	Delete
+删除文件	Delete file
+确认删除	Confirm deletion
+确定删除吗	Delete this?
+永久删除	Delete permanently
+彻底删除	Delete permanently
+删除成功	Deleted
+删除失败	Failed to delete
+移除	Remove
+清空	Clear
+清空全部	Clear all
+全部清除	Clear all
+清除	Clear
+清除缓存	Clear cache
+清理缓存	Clear cache
+清除历史记录	Clear history
+清空历史记录	Clear history
+清理空间	Free up space
+存储空间	Storage
+可用空间	Available space
+剩余空间	Free space
+空间不足	Insufficient space
+存储空间不足	Not enough storage
+磁盘空间不足	Not enough disk space
+文件不存在	File not found
+文件已存在	File already exists
+文件损坏	File corrupted
+文件过大	File too large
+文件格式不支持	Unsupported file format
+不支持此文件格式	Unsupported file format
+是否覆盖	Overwrite?
+替换	Replace
+保留两个文件	Keep both files
+跳过此文件	Skip this file
+导入	Import
+导出	Export
+上传	Upload
+上传中	Uploading
+上传成功	Uploaded
+上传失败	Upload failed
+同步	Sync
+立即同步	Sync now
+正在同步	Syncing
+同步成功	Synced
+同步失败	Sync failed
+备份	Back up
+恢复	Restore
+移动	Move
+移动到	Move to
+重命名	Rename
+属性	Properties
+编辑	Edit
+编辑图片	Edit image
+修改	Change
+复制	Copy
+复制图片	Copy image
+复制文本	Copy text
+复制文字	Copy text
+复制链接	Copy link
+复制到剪贴板	Copy to clipboard
+已复制到剪贴板	Copied to clipboard
+已复制	Copied
+复制成功	Copied
+复制失败	Copy failed
+剪贴板	Clipboard
+剪贴板历史记录	Clipboard history
+粘贴	Paste
+剪切	Cut
+撤销	Undo
+重做	Redo
+还原	Restore
+查找	Find
+查找和替换	Find and replace
+搜索	Search
+搜索结果	Search results
+搜索历史	Search history
+请输入关键词	Enter keywords
+请输入关键字	Enter keywords
+未找到结果	No results found
+没有找到相关结果	No matching results
+暂无数据	No data yet
+暂无内容	No content yet
+暂无记录	No records yet
+没有更多了	No more results
+暂无消息	No messages yet
+首页	Home
+主页	Home
+菜单	Menu
+主菜单	Main menu
+工具	Tools
+工具栏	Toolbar
+导航	Navigation
+返回首页	Back to home
+返回上一级	Go back
+上一页	Previous page
+下一页	Next page
+上一张	Previous image
+下一张	Next image
+第一页	First page
+最后一页	Last page
+图片	Image
+图像	Image
+照片	Photo
+相册	Album
+相机	Camera
+拍照	Take photo
+从相册选择	Choose from album
+保存图片	Save image
+保存照片	Save photo
+保存到相册	Save to album
+图片已保存	Image saved
+保存成功	Saved
+保存失败	Save failed
+保存到电脑	Save to computer
+截图	Screenshot
+屏幕截图	Screenshot
+截屏	Screenshot
+截取屏幕	Capture screen
+开始截图	Take screenshot
+截图成功	Screenshot taken
+截图失败	Screenshot failed
+截取窗口	Capture window
+全屏截图	Capture full screen
+区域截图	Capture region
+固定区域	Fixed region
+自由截图	Free capture
+选择区域	Select region
+录屏	Screen recording
+屏幕录制	Screen recording
+开始录制	Start recording
+停止录制	Stop recording
+录制中	Recording
+预览	Preview
+原图	Original
+查看原图	View original
+查看大图	View full size
+放大	Zoom in
+缩小	Zoom out
+缩放	Zoom
+适应窗口	Fit to window
+实际大小	Actual size
+旋转	Rotate
+向左旋转	Rotate left
+向右旋转	Rotate right
+裁剪	Crop
+裁剪图片	Crop image
+画笔	Brush
+橡皮擦	Eraser
+颜色	Color
+背景颜色	Background color
+文字	Text
+文本	Text
+添加文字	Add text
+输入文字	Enter text
+识别文字	Recognize text
+文字识别	Text recognition
+文字提取	Text extraction
+提取文字	Extract text
+提取文本	Extract text
+识别中	Recognizing text
+识别成功	Text recognized
+识别失败	Recognition failed
+未识别到文字	No text detected
+未检测到文字	No text detected
+翻译	Translate
+图片翻译	Translate image
+翻译图片	Translate image
+翻译成英文	Translate to English
+翻译为英语	Translate to English
+翻译中	Translating
+翻译失败	Translation failed
+翻译结果	Translation
+原文	Original text
+译文	Translation
+查看原文	View original
+自动检测	Auto-detect
+自动检测语言	Detect language
+目标语言	Target language
+中文测试	Chinese test
+你好世界	Hello world
+欢迎使用	Welcome
+测试	Test
+登录	Sign in
+立即登录	Sign in now
+请先登录	Please sign in first
+登录成功	Signed in
+登录失败	Sign-in failed
+重新登录	Sign in again
+请重新登录	Please sign in again
+登录已过期	Session expired
+登录方式	Sign-in method
+扫码登录	Scan to sign in
+密码登录	Sign in with password
+自动登录	Sign in automatically
+注册	Sign up
+立即注册	Sign up now
+创建账号	Create account
+账号	Account
+帐号	Account
+账户	Account
+账号与安全	Account and security
+账号设置	Account settings
+切换账号	Switch accounts
+添加账号	Add account
+用户名	Username
+姓名	Name
+昵称	Nickname
+头像	Profile picture
+个人资料	Profile
+个人信息	Personal information
+编辑资料	Edit profile
+修改密码	Change password
+密码	Password
+输入密码	Enter password
+请输入密码	Enter password
+忘记密码	Forgot password
+记住密码	Remember password
+重置密码	Reset password
+确认密码	Confirm password
+新密码	New password
+密码错误	Incorrect password
+用户名或密码错误	Incorrect username or password
+账号或密码错误	Incorrect account or password
+验证码	Verification code
+获取验证码	Get code
+发送验证码	Send code
+验证码已发送	Code sent
+验证码错误	Invalid code
+验证码已过期	Code expired
+请输入验证码	Enter verification code
+重新发送	Resend
+手机号	Phone number
+手机号码	Phone number
+请输入手机号	Enter phone number
+电子邮箱	Email address
+邮箱	Email
+绑定手机	Link phone
+解除绑定	Unlink
+二维码	QR code
+扫一扫	Scan
+扫描二维码	Scan QR code
+识别二维码	Read QR code
+二维码已过期	QR code expired
+微信	WeChat
+聊天	Chat
+聊天记录	Chat history
+清空聊天记录	Clear chat history
+查找聊天记录	Search chat history
+消息	Messages
+消息列表	Messages
+新消息	New message
+未读消息	Unread messages
+全部已读	Mark all as read
+标为已读	Mark as read
+标为未读	Mark as unread
+已读	Read
+未读	Unread
+消息已发送	Message sent
+发送消息	Send message
+发消息	Message
+发送	Send
+发送中	Sending
+发送成功	Sent
+发送失败	Failed to send
+重新发送消息	Resend message
+请输入消息	Type a message
+请输入内容	Enter text
+输入中	Typing
+对方正在输入	Typing
+撤回	Unsend
+撤回了一条消息	recalled a message
+你撤回了一条消息	You recalled a message
+对方撤回了一条消息	The other person recalled a message
+消息已撤回	Message recalled
+重新编辑	Edit again
+回复	Reply
+引用	Quote
+转发	Forward
+分享	Share
+分享到	Share to
+发送给朋友	Send to a friend
+分享给好友	Share with friends
+收藏	Favorite
+取消收藏	Remove from favorites
+多选	Select multiple
+保存视频	Save video
+表情	Emoji
+表情包	Stickers
+语音	Voice
+语音消息	Voice message
+语音通话	Voice call
+视频通话	Video call
+发起通话	Start call
+接听	Answer
+挂断	Hang up
+拒接	Decline call
+未接来电	Missed call
+通话中	In a call
+通话结束	Call ended
+按住说话	Hold to talk
+松开发送	Release to send
+语音转文字	Transcribe
+文件传输助手	File Transfer
+通讯录	Contacts
+联系人	Contacts
+好友	Friends
+添加好友	Add friend
+添加朋友	Add friend
+好友申请	Friend request
+新的朋友	New friends
+我的朋友	My friends
+删除好友	Remove friend
+好友列表	Friends list
+发起群聊	Start group chat
+群聊	Group chat
+群名称	Group name
+群公告	Group announcement
+群成员	Group members
+邀请入群	Invite to group
+加入群聊	Join group
+退出群聊	Leave group
+删除并退出	Delete and leave
+朋友圈	Moments
+发现	Discover
+小程序	Mini programs
+公众号	Official accounts
+订阅	Subscribe
+关注	Follow
+已关注	Following
+取消关注	Unfollow
+粉丝	Followers
+点赞	Like
+评论	Comment
+举报	Report
+加入黑名单	Block
+黑名单	Blocked users
+屏蔽	Block
+备注	Note
+设置备注	Set note
+位置	Location
+发送位置	Send location
+共享位置	Share location
+红包	Red packet
+转账	Transfer
+付款	Pay
+收款	Receive payment
+支付	Payment
+支付成功	Payment successful
+支付失败	Payment failed
+订单	Order
+我的订单	My orders
+订单号	Order number
+订单详情	Order details
+取消订单	Cancel order
+确认收货	Confirm delivery
+购买	Buy
+立即购买	Buy now
+购物车	Cart
+加入购物车	Add to cart
+价格	Price
+数量	Quantity
+总计	Total
+合计	Total
+余额	Balance
+免费	Free
+限时免费	Free for a limited time
+优惠券	Coupon
+折扣	Discount
+退款	Refund
+申请退款	Request refund
+物流信息	Tracking info
+收货地址	Shipping address
+你好	Hello
+您好	Hello
+你好啊	Hi
+你好吗	How are you?
+你在吗	Are you there?
+在吗	Are you there?
+在不在	Are you there?
+你在哪里	Where are you?
+你在哪	Where are you?
+你在干嘛	What are you doing?
+你在做什么	What are you doing?
+你叫什么名字	What's your name?
+很高兴认识你	Nice to meet you
+好久不见	Long time no see
+早上好	Good morning
+上午好	Good morning
+中午好	Good afternoon
+下午好	Good afternoon
+晚上好	Good evening
+早安	Good morning
+晚安	Good night
+谢谢	Thanks
+谢谢你	Thank you
+谢谢大家	Thank you all
+非常感谢	Thank you very much
+感谢您的支持	Thank you for your support
+不用谢	You're welcome
+不客气	You're welcome
+对不起	Sorry
+不好意思	Sorry
+抱歉	Sorry
+没关系	That's OK
+没事	It's fine
+没问题	No problem
+好的谢谢	OK, thanks
+可以	Sure
+不可以	Not allowed
+可以吗	Is that OK?
+当然可以	Of course
+没错	That's right
+是的	Yes
+不是	No
+真的	Really
+真的吗	Really?
+太好了	Great!
+好吧	All right
+明白了	Understood
+我明白了	I understand
+我知道	I know
+我不知道	I don't know
+不知道	I don't know
+不明白	I don't understand
+看不懂	I can't read it
+什么意思	What does that mean?
+这是什么意思	What does this mean?
+怎么了	What's wrong?
+怎么办	What should I do?
+怎么回事	What happened?
+为什么	Why
+什么时候	When
+多少钱	How much?
+我爱你	I love you
+我想你	I miss you
+想你了	I miss you
+我喜欢你	I like you
+加油	You can do it!
+辛苦了	Thanks for your hard work
+注意安全	Stay safe
+路上小心	Travel safely
+等一下	One moment
+等我一下	Wait for me
+马上回来	Be right back
+我到了	I'm here
+我回来了	I'm back
+我在路上	I'm on my way
+吃饭了吗	Have you eaten?
+有空吗	Are you free?
+现在有空吗	Are you free now?
+稍后联系	Talk later
+明天见	See you tomorrow
+再见	Goodbye
+拜拜	Bye
+生日快乐	Happy birthday
+新年快乐	Happy New Year
+恭喜	Congratulations
+哈哈	Haha
+哈哈哈	Hahaha
+今天	Today
+昨天	Yesterday
+前天	Two days ago
+明天	Tomorrow
+后天	In two days
+现在	Now
+刚刚	Just now
+刚才	Just now
+分钟前	minutes ago
+小时前	hours ago
+天前	days ago
+上午	AM
+下午	PM
+晚上	Evening
+星期一	Monday
+星期二	Tuesday
+星期三	Wednesday
+星期四	Thursday
+星期五	Friday
+星期六	Saturday
+星期日	Sunday
+星期天	Sunday
+时间	Time
+日期	Date
+分钟	minutes
+小时	hours
+剩余时间	Time left
+游戏	Game
+开始游戏	Start game
+进入游戏	Enter game
+继续游戏	Continue game
+新游戏	New game
+退出游戏	Quit game
+结束游戏	End game
+暂停游戏	Pause game
+返回游戏	Resume game
+游戏设置	Game settings
+游戏结束	Game over
+游戏中	In game
+游戏公告	Game news
+游戏更新	Game update
+资源下载	Download resources
+正在加载资源	Loading resources
+正在匹配	Finding match
+开始匹配	Find match
+取消匹配	Cancel matchmaking
+匹配成功	Match found
+准备	Ready
+已准备	Ready
+未准备	Not ready
+等待中	Waiting
+等待玩家	Waiting for players
+等待其他玩家	Waiting for other players
+创建房间	Create room
+加入房间	Join room
+房间号	Room ID
+大厅	Lobby
+返回大厅	Return to lobby
+返回主菜单	Return to main menu
+保存游戏	Save game
+读取存档	Load save
+存档	Save file
+自动保存	Autosave
+重新开始	Restart
+再来一局	Play again
+下一关	Next level
+挑战	Challenge
+开始挑战	Start challenge
+挑战成功	Challenge complete
+挑战失败	Challenge failed
+胜利	Victory
+失败原因	Reason for failure
+战败	Defeat
+战斗	Battle
+战斗结束	Battle over
+战斗力	Power
+任务	Quest
+任务列表	Quest list
+任务目标	Objectives
+任务奖励	Quest rewards
+任务完成	Quest complete
+任务失败	Quest failed
+主线任务	Main quests
+支线任务	Side quests
+每日任务	Daily quests
+每周任务	Weekly quests
+接受任务	Accept quest
+放弃任务	Abandon quest
+完成任务	Complete quest
+奖励	Rewards
+领取	Claim
+领取奖励	Claim rewards
+全部领取	Claim all
+一键领取	Claim all
+已领取	Claimed
+领取成功	Reward claimed
+可领取	Ready to claim
+恭喜获得	You received
+获得	Obtained
+解锁	Unlock
+未解锁	Locked
+已解锁	Unlocked
+等级	Level
+等级不足	Level too low
+升级	Level up
+经验值	XP
+角色	Character
+选择角色	Select character
+创建角色	Create character
+角色名称	Character name
+角色信息	Character info
+玩家	Player
+玩家名称	Player name
+队伍	Party
+加入队伍	Join party
+离开队伍	Leave party
+邀请好友	Invite friends
+组队	Team up
+邀请	Invite
+接受邀请	Accept invitation
+拒绝邀请	Decline invitation
+排行榜	Leaderboard
+排名	Rank
+成就	Achievements
+活动	Events
+活动时间	Event period
+活动结束	Event ended
+签到	Check in
+每日签到	Daily check-in
+连续签到	Check-in streak
+商城	Shop
+商店	Store
+充值	Top up
+金币	Gold
+钻石	Diamonds
+道具	Items
+背包	Inventory
+背包已满	Inventory full
+装备	Equipment
+武器	Weapon
+防具	Armor
+技能	Skills
+技能等级	Skill level
+技能冷却中	Skill on cooldown
+攻击	Attack
+防御	Defense
+生命值	HP
+攻击力	Attack power
+防御力	Defense
+伤害	Damage
+暴击率	Critical chance
+移动速度	Movement speed
+冷却时间	Cooldown
+经验	Experience
+体力	Stamina
+体力不足	Not enough stamina
+材料不足	Not enough materials
+金币不足	Not enough gold
+余额不足	Insufficient balance
+强化	Enhance
+合成	Craft
+分解	Dismantle
+出售	Sell
+使用	Use
+立即使用	Use now
+地图	Map
+世界地图	World map
+传送	Teleport
+复活	Revive
+立即复活	Revive now
+自动战斗	Auto battle
+新手教程	Tutorial
+跳过动画	Skip cutscene
+点击继续	Tap to continue
+点击屏幕继续	Tap the screen to continue
+按任意键继续	Press any key to continue
+服务器	Server
+选择服务器	Select server
+切换服务器	Switch server
+服务器维护	Server maintenance
+维护中	Under maintenance
+维护公告	Maintenance notice
+服务器连接失败	Server connection failed
+与服务器断开连接	Disconnected from server
+画面设置	Graphics settings
+画质	Graphics quality
+图像质量	Image quality
+帧率	Frame rate
+帧数限制	Frame rate limit
+垂直同步	VSync
+抗锯齿	Anti-aliasing
+阴影质量	Shadow quality
+音效	Sound effects
+背景音乐	Background music
+音乐音量	Music volume
+音效音量	Effects volume
+语音聊天	Voice chat
+操作设置	Controls
+按键设置	Key bindings
+恢复默认值	Restore defaults
+保存设置	Save settings

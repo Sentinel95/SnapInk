@@ -1,14 +1,46 @@
 # SnapInk
 
-SnapInk is a Rust screenshot editor with an in-memory dashboard and on-device OCR.
+Capture a region or window, annotate the screenshot, and copy text with on-device OCR. On Windows, SnapInk can also translate text directly on the image. Switch between the original and translated previews or copy the translated image. Screenshots and recognized text stay on your PC.
+
+## Downloads
+
+| Download | What you need |
+| --- | --- |
+| [SnapInk v0.9.3 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.3/SnapInk-v0.9.3-Setup-x64.msi) | 28.84 MB MSI. Includes the translation engine and Chinese OCR. |
+| [Optional offline translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) | 1.13 GB from [Tencent on Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF). Keep the file on a local drive, then choose **Dashboard → Languages → Select pack**. |
+| [SnapInk v0.6.1 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) | The new offline translation features are Windows-only. |
+
+Already using the Hy-MT2 pack? Keep your existing file. SnapInk reads it in place. [See setup and verification instructions](#optional-ai-translation-pack).
 
 The Windows selection overlay now opts out of full-screen detection. This prevents the Do Not Disturb bell from flashing after free capture, fixed-region setup and window selection. SnapInk leaves your Windows notification settings unchanged.
 
-In the Windows dashboard and editor, **Ctrl+C** copies the image even if text is selected in the OCR panel. After a direct screenshot, repeated copies use the new screenshot until you interact with the editor again. Use **Capture + OCR** or **Copy text** when you want text. You can still copy selected text while typing a label.
+Select text in **Extracted text** and press **Ctrl+C** to copy the selection. Use **Copy text** for the entire field. Without a text selection, Ctrl+C in the editor copies the image. After a direct screenshot, Ctrl+C keeps copying the latest screenshot until you interact with the editor again.
 
 When SnapInk is in the tray, a regular capture already puts the image on the clipboard. Press **Ctrl+V** to paste it. The app in front handles **Ctrl+C** and can replace your screenshot with its own selection.
 
-## Downloads
+## Windows 0.9.3
+
+When you request image translation, SnapInk starts opening the local model while OCR reads the image. The translator waits until OCR finishes before allocating its inference buffers. On larger CPUs it can use up to eight threads for input and six for generation. The worker exits after the translation. Standard OCR keeps its models ready for five seconds between captures, then frees them. Your existing language pack still works.
+
+SnapInk 0.9.3 for Windows keeps the Hy-MT2 1.8B translation model optional. Both Dashboard and the editor translate on the PC. The previous online translation options have been removed.
+
+### Capture and copy
+
+**Ctrl+Shift+5** copies recognized text directly by default. To review it, open a capture in the editor and press **Ctrl+R**. Select part of the result and press **Ctrl+C**, or click **Copy text** for the entire result. Both use standard Windows Unicode text. Paste with **Ctrl+V**. A failed recognition leaves the clipboard unchanged. Right-click the tray icon for the latest result.
+
+Auto uses built-in Chinese and Windows OCR. You can also select Chinese or a recognition language already available in Windows. SnapInk no longer scans optional .snaplang files. Old pack choices return to Auto. Existing files are left untouched. Recognition quality and language coverage depend on the image and installed Windows recognizers.
+
+### Optional AI translation pack
+
+Capture, editing, OCR and basic Chinese-to-English dictionary previews work without a pack. For multilingual translation, download [Hy-MT2-1.8B-Q4_K_M.gguf](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) from Tencent to a permanent folder on a local drive. Keep the original filename. Its SHA-256 is dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699.
+
+Select a capture and choose **Dashboard > Languages... > Select pack...**. Choose that file. SnapInk stores only its location in %LOCALAPPDATA%\SnapInk\translation-pack.txt and loads the model in place. No restart is needed. If you move it, select it again. You can also place the file inside the Translator\Language Packs subfolder next to the installed translation engine. Uninstalling SnapInk leaves your own model file alone.
+
+### Offline translation in the editor
+
+Choose **OCR** or press **Ctrl+R**. Correct the extracted text if needed, select the target language and click **Translate offline**. Use **Copy translation** for the whole result, or select part and press **Ctrl+C**. **Show original** restores the editable OCR field. Changing the text or language clears the previous translation. The OCR hotkey still copies the recognized source text.
+
+## Previous downloads
 
 - [Windows 11 x64 installer v0.6.2](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Setup-x64.msi) · [Install or switch from the ZIP](#run-on-windows)
 - [Windows x64 portable ZIP v0.6.2](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Windows-x64.zip) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.2)
@@ -34,21 +66,21 @@ The remaining sections describe the Windows version.
 
 ## Run on Windows
 
-Choose one Windows package. Both run offline and include the same v0.6.2 capture, OCR and editing features.
+Use Windows 11 x64. The MSI includes Chinese OCR and the translation engine. The separate model takes 1.13 GB on the drive you choose. The CPU runtime uses the Microsoft Visual C++ x64 runtime.
 
 ### Install or switch from the portable ZIP
 
 1. Save edits and any captures you want to keep. Right-click the tray icon and choose **Exit SnapInk**. Closing the window leaves SnapInk running. Exiting clears the in-memory dashboard.
-2. Download the MSI above. It is unsigned. To check the download, run the command below from its folder and compare the result with the published SHA-256.
+2. Use the SnapInk 0.9.3 MSI. It is unsigned. To check the download, run the command below from its folder and compare the result with the published SHA-256.
 3. Open the MSI and select **Next**. Optionally check **Also create a desktop shortcut**, then select **Next**, **Install** and **Finish**. Setup installs to `%LOCALAPPDATA%\Programs\SnapInk` for your Windows account and adds SnapInk to Start.
 4. Launch SnapInk from Start. Check your capture shortcuts and **Settings > Start in tray at sign-in**. Setup redirects an existing SnapInk tray startup entry to the installed copy. Your preferences remain in `%LOCALAPPDATA%\SnapInk\settings.json`.
 5. If switching from the ZIP, test a capture and paste it with **Ctrl+V**. Once satisfied, move any personal files out of the old extracted folder before deleting it. Setup leaves that folder alone.
 
 ```powershell
-Get-FileHash .\SnapInk-v0.6.2-Setup-x64.msi -Algorithm SHA256
+Get-FileHash .\SnapInk-v0.9.3-Setup-x64.msi -Algorithm SHA256
 ```
 
-Expected SHA-256 for the published MSI is `D125475FD664B0E0917DDF14396A8226CCD1919E4B620A7F419B704C8CEFC00F`.
+The published v0.9.3 MSI should match `6AD0FF42478D4A9EC0BE45A07EFC29BB51597E08A943D6F864489DAA3E091295`.
 
 ### Upgrade or uninstall
 
@@ -63,6 +95,16 @@ Extract the ZIP to a permanent folder and run **SnapInk.exe**. If you move the p
 Close SnapInk with **X** to leave it running in the tray. Take a screenshot with **Ctrl+Shift+4** or capture text with **Ctrl+Shift+5**. Click the tray icon to see the latest original and a strip of recent captures. Click a thumbnail and choose **Edit capture** or double-click it. All editing tools use the full-size image. **Copy image** copies the original, and **OCR** opens it for text recognition.
 
 When SnapInk is hidden or minimized, each screenshot copies the latest image to the clipboard and keeps the original in Dashboard. Capture + OCR copies plain text instead and keeps the image too. Use **Ctrl+V** to paste. The editor stays hidden through repeated captures. Only the selection overlay appears for modes that need it. If copying or OCR fails, the image is still on Dashboard. Preview preferences apply only with the editor open. This replaces the old Stay in tray after capture switch.
+
+### Translate a screenshot offline
+
+Select a capture and click **Translate to English**, or use its right-click menu. For a different output, click **Languages...**, choose the OCR source and target language, then click **Translate**. For example, choose your English recognizer and **Simplified Chinese**. Auto combines the built-in Chinese reader with the default Windows recognizer. To read another script, select its installed Windows OCR language. This selection is separate from your capture hotkey settings.
+
+The image keeps its original dimensions. Choose **Original** or the target language to compare, then **Copy English image** or **Copy translation** to keep the preview. **Copy image**, **Ctrl+C**, **Open in viewer** and **Edit capture** still use the original. Changing captures or leaving Dashboard discards the preview.
+
+Translation runs on the CPU in a hidden process with up to four inference threads. SnapInk sends text only through local pipes. The worker exits after each job or cancellation. Ordinary screenshots, tray captures and OCR do not start it. SnapInk never downloads a model or calls an online translation service.
+
+Translation quality depends on OCR, the fonts available on your PC and the surrounding text. Small labels may be skipped. For a difficult image, open **OCR**, correct the text and translate it in the editor. Without the model, the quick English command retains the limited Chinese dictionary preview.
 
 ### Return to an edit
 
@@ -145,7 +187,7 @@ You can switch tools and return to **Text** to move earlier labels. Use **Back t
 
 ## Text
 
-**OCR** (Ctrl+R) reads the current edited pixels with Windows OCR. Correct the text in the side panel and click **Copy text**. OCR needs a locally installed Windows OCR language. It uses a supported profile language or the first installed recognizer. For small text, crop first. Editing the image clears the OCR panel.
+**OCR** (Ctrl+R) reads the current edited pixels with Windows OCR. Correct the text in the side panel and click **Copy text**. Chinese recognition is included. Other input languages need a Windows OCR recognizer. It uses a supported profile language or the first installed recognizer. For small text, crop first. Editing the image clears the OCR panel.
 
 **Text to image** makes a new black-on-white image from typed or pasted text. To annotate an existing image, select **Text** and click where the label should start.
 
@@ -155,6 +197,8 @@ Capture, annotations and OCR run on the PC. SnapInk keeps the original screensho
 
 ## Building from source
 
+Windows builds generate a compact word list from `models/cedict.txt` at compile time. Keep that file and the two `models/zh-*.tsv` files with the source. See `models/THIRD-PARTY-NOTICES.txt` for dictionary credits and licensing.
+
 Use stable Rust for x86_64-pc-windows-msvc with Visual Studio C++ tools and a Windows SDK. The first build needs access to the locked dependencies or an existing Cargo cache.
 
 ```powershell
@@ -162,7 +206,24 @@ cargo build --locked --release
 cargo test --locked --release
 ```
 
-The default output is target/release/SnapInk.exe. Add --offline when all dependencies are cached. Tests include brief selection windows with synthetic pixels and English OCR checks. Run the optional live shortcut test on a normal Windows desktop with Ctrl+Alt+Shift+F8 through F10 free using `cargo test --locked --release hotkey_conflict -- --ignored`. To test pasting into a native Windows text field and copying an image, start with an empty clipboard and run `cargo test --locked --release paste_ocr_into_windows_edit -- --ignored`. This test refuses to write to a nonempty clipboard. Run the native menu regression test on an idle desktop with `cargo test --locked --release popup_releases_focus -- --ignored --test-threads=1`. It opens real popup menus and posts test messages to SnapInk windows only. The Windows SDK resource compiler embeds the Explorer icon when available.
+The default output is target/release/SnapInk.exe. Add --offline when all dependencies are cached. Tests use hidden selection windows with synthetic pixels, Windows English OCR, and built-in Chinese OCR. The optional visibility check shows a small test window. Run the optional live shortcut test on a normal Windows desktop with Ctrl+Alt+Shift+F8 through F10 free using `cargo test --locked --release hotkey_conflict -- --ignored`. To test pasting into a native Windows text field and copying an image, start with an empty clipboard and run `cargo test --locked --release paste_ocr_into_windows_edit -- --ignored`. This test refuses to write to a nonempty clipboard. Run the native menu regression test on an idle desktop with `cargo test --locked --release popup_releases_focus -- --ignored --test-threads=1`. It opens real popup menus and posts test messages to SnapInk windows only. The Windows SDK resource compiler embeds the Explorer icon when available.
+
+### Background Windows paste check
+
+On a test account, save any clipboard contents you need first. This optional test replaces the clipboard with synthetic text. Run `cargo rustc --release --locked --example ocr_paste -- --cfg test` and copy the resulting example into an empty directory as `SnapInk-Clipboard-Check.exe`. Launch that copy once. It posts simulated hotkey messages to its own hidden capture worker, uses real Windows clipboard writes and checks WM_PASTE in a hidden Edit control. The adjacent log must show four passes and a successful final result. No desktop pixels are captured. Physical shortcut registration and interactive selection need separate testing. The installer excludes this test executable.
+
+### Stage the offline translator for Windows
+
+For a full build use the official [llama.cpp b13368 release](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) Windows CPU x64 ZIP and matching source ZIP. Place those two inputs in the current directory or adjust the paths below. Keep them outside version control. The build script checks their hashes, compiles the helper with MSVC and stages the files under `target\release\Translator`. Only the build requires these inputs.
+
+```powershell
+.\setup\translator\Build.ps1 -SourceZip .\llama.cpp-b13368.zip -CpuZip .\llama-b13368-bin-win-cpu-x64.zip
+cargo test --locked --release --offline -- --test-threads=2
+cargo test --locked --release --offline --bin SnapInk -- --ignored --test-threads=1 offline::tests model_dashboard
+cargo build --locked --release --offline
+```
+
+For the optional model tests, first place Hy-MT2-1.8B-Q4_K_M.gguf under target\release\Translator\Language Packs. The MSI always excludes it. The model tests use synthetic text and generated cards. They read the translated pixels back, check that the original remains intact, exercise the language picker and test cancellation. They do not use the live clipboard.
 
 ### Build and check the Windows installer
 
@@ -173,6 +234,6 @@ Use Windows PowerShell with WiX Toolset 3 and its UI extension. Run the Rust tes
 .\setup\msi\Test-Plan.ps1
 ```
 
-The output is `target\msi\SnapInk-v0.6.2-Setup-x64.msi`. The plan checks use Windows Installer without installing files. Run them on a clean Windows 11 x64 account to check the per-user path, both desktop shortcut choices, simulated Windows 10 rejection and downgrade protection. Use `-OfflineLink` only when Windows Installer validation is unavailable. It skips WiX validation. Rebuilt packages can have different hashes.
+The output is `target\msi\SnapInk-v0.9.3-Setup-x64.msi`. The plan checks use Windows Installer without installing files. Run them on a clean Windows 11 x64 account to check the per-user path, both desktop shortcut choices, simulated Windows 10 rejection and downgrade protection. Use `-OfflineLink` only when Windows Installer validation is unavailable. It skips WiX validation. Rebuilt packages can have different hashes.
 
 For a new release, update the Cargo and MSI versions, generate a new ProductCode, keep the UpgradeCode stable and update the test package path. Verify installation, startup, upgrade and removal on a test account before publishing.

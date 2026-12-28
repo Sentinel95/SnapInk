@@ -40,6 +40,40 @@ pub fn accent(ui: &Ui) -> Color32 {
 }
 pub fn install(ctx: &Context) {
     ctx.set_theme(ThemePreference::System);
+    #[cfg(windows)]
+    {
+        static FONTS: std::sync::OnceLock<FontDefinitions> = std::sync::OnceLock::new();
+        ctx.set_fonts(
+            FONTS
+                .get_or_init(|| {
+                    let mut fonts = FontDefinitions::default();
+                    let folder =
+                        std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_default())
+                            .join("Fonts");
+                    for file in [
+                        "segoeui.ttf",
+                        "meiryo.ttc",
+                        "msyh.ttc",
+                        "malgun.ttf",
+                        "Nirmala.ttc",
+                        "LeelawUI.ttf",
+                    ] {
+                        if let Ok(bytes) = std::fs::read(folder.join(file)) {
+                            fonts
+                                .font_data
+                                .insert(file.into(), FontData::from_owned(bytes).into());
+                            fonts
+                                .families
+                                .get_mut(&FontFamily::Proportional)
+                                .unwrap()
+                                .push(file.into());
+                        }
+                    }
+                    fonts
+                })
+                .clone(),
+        );
+    }
     ctx.all_styles_mut(|s| {
         s.spacing.button_padding = vec2(11., 7.);
         s.spacing.item_spacing = vec2(6., 6.);

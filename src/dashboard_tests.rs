@@ -5,6 +5,109 @@ struct Session {
     app: App,
     events: mpsc::Sender<Notice>,
 }
+
+#[cfg(windows)]
+#[test]
+fn extracted_text_retries_original_capture_in_chinese() {
+    let mut s = Session::new();
+    let expected = "中文测试";
+    let card = crate::native::text_card(expected, 16).unwrap();
+    s.app.load(card.clone());
+    s.app.ocr = Some(Recognition {
+        language: Default::default(),
+        translator: Default::default(),
+        pending: None,
+        text: String::new(),
+        error: "No text found".into(),
+    });
+    s.click("Read with...");
+    s.click("Chinese (built in)");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    while s.app.ocr.as_ref().unwrap().pending.is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        s.frame(vec![]);
+    }
+    let panel = s.app.ocr.as_ref().unwrap();
+    assert_eq!(panel.text, expected);
+    assert!(panel.error.is_empty());
+    assert_eq!(panel.language.as_str(), "zh-Hans-local");
+    assert_eq!(s.app.prefs.language, ocr::Tag::default());
+    assert_eq!(*s.app.doc.as_ref().unwrap().image, card);
+}
+
+#[cfg(windows)]
+#[test]
+fn queued_preview_and_repeated_tray_shots_do_not_reopen_the_window() {
+    use std::ptr::{null, null_mut};
+    use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
+    let mut s = Session::new();
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    };
+    assert!(!hwnd.is_null());
+    s.app.hwnd = hwnd as isize;
+    editor::install(s.app.hwnd, true);
+    s.app.tray = true;
+    // A pending foreground preview may arrive after the editor was closed.
+    s.events
+        .send(Notice::Image(Arc::new(RgbaImage::new(8, 8)), true))
+        .unwrap();
+    for (index, read) in [true, false, true, true].into_iter().enumerate() {
+        let image = Arc::new(RgbaImage::from_pixel(
+            8,
+            8,
+            image::Rgba([index as u8, 0, 0, 255]),
+        ));
+        let id = s.app.recent.add(image, Mode::Free, read);
+        s.events
+            .send(Notice::Recent {
+                id,
+                background: true,
+            })
+            .unwrap();
+        s.events
+            .send(if index == 3 {
+                Notice::Error("No text found".into())
+            } else if read {
+                Notice::Copied("Text copied")
+            } else {
+                Notice::Copied("Image copied")
+            })
+            .unwrap();
+    }
+    let output = s
+        .ctx
+        .run_ui(RawInput::default(), |ui| s.app.process_events(ui.ctx()));
+    assert!(output.viewport_output.values().all(|v| {
+        !v.commands
+            .iter()
+            .any(|c| matches!(c, ViewportCommand::Focus | ViewportCommand::Visible(true)))
+    }));
+    assert!(editor::parked(hwnd));
+    assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0);
+    unsafe {
+        DestroyWindow(hwnd);
+    }
+    assert!(s.app.doc.is_none() && s.app.ocr.is_none());
+    assert!(s.app.dashboard.shown);
+    assert_eq!(s.app.dashboard.selected, Some(4));
+    assert_eq!(s.app.recent.len(), 4);
+    assert_eq!(s.app.status, "No text found");
+}
 impl Session {
     fn assert_image_copy(&mut self, expected: &Arc<RgbaImage>, events: Vec<Event>) {
         let out = self.frame(events);
@@ -130,6 +233,10 @@ fn mac_copy_pasteboard_after_ocr_selection() {
     s.shot(12, true, true);
     s.click("Edit capture");
     s.app.ocr = Some(Recognition {
+        #[cfg(windows)]
+        language: Default::default(),
+        #[cfg(windows)]
+        translator: Default::default(),
         text: "Test capture 4827".into(),
         pending: None,
         error: String::new(),
@@ -139,13 +246,25 @@ fn mac_copy_pasteboard_after_ocr_selection() {
     s.frame(vec![command_key(Key::A)]);
     assert!(s.ctx.egui_wants_keyboard_input());
     let mut image = RgbaImage::from_pixel(700, 130, image::Rgba([255; 4]));
-    crate::native::label(&mut image, (18, 14), "Test capture 4827", 48, [0, 0, 0, 255]).unwrap();
+    crate::native::label(
+        &mut image,
+        (18, 14),
+        "Test capture 4827",
+        48,
+        [0, 0, 0, 255],
+    )
+    .unwrap();
     let mut cb = arboard::Clipboard::new().unwrap();
     output::deliver(image.clone(), true, s.app.prefs.output, output::copy).unwrap();
     assert!(cb.get_text().unwrap().contains("4827"));
     let image = Arc::new(image);
     let id = s.app.recent.add(image.clone(), Mode::Free, false);
-    s.events.send(Notice::Recent { id, background: false }).unwrap();
+    s.events
+        .send(Notice::Recent {
+            id,
+            background: false,
+        })
+        .unwrap();
     output::deliver(image.clone(), false, s.app.prefs.output, output::copy).unwrap();
     s.app.process_events(&s.ctx);
     for _ in 0..2 {
@@ -173,6 +292,10 @@ fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
     s.click("Edit capture");
     let edited = s.app.doc.as_ref().unwrap().image.clone();
     s.app.ocr = Some(Recognition {
+        #[cfg(windows)]
+        language: Default::default(),
+        #[cfg(windows)]
+        translator: Default::default(),
         text: "Test capture 4827".into(),
         pending: None,
         error: String::new(),
@@ -181,6 +304,39 @@ fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
     s.click("Test capture 4827");
     s.frame(vec![command_key(Key::A)]);
     assert!(s.ctx.egui_wants_keyboard_input());
+    #[cfg(windows)]
+    {
+        let out = s.frame(vec![command_key(Key::C), Event::Copy]);
+        assert!(
+            s.app.copied_images.is_empty(),
+            "OCR selection was replaced by pixels"
+        );
+        assert!(
+            out.platform_output
+                .commands
+                .iter()
+                .any(|cmd| matches!(cmd, OutputCommand::CopyText(t) if t == "Test capture 4827"))
+        );
+    }
+    #[cfg(windows)]
+    {
+        s.key(Key::End);
+        for _ in 0..4 {
+            let mut left = command_key(Key::ArrowLeft);
+            if let Event::Key { modifiers, .. } = &mut left {
+                *modifiers = Modifiers::SHIFT;
+            }
+            s.frame(vec![left]);
+        }
+        let out = s.frame(vec![Event::Copy]);
+        assert!(
+            out.platform_output
+                .commands
+                .iter()
+                .any(|cmd| matches!(cmd, OutputCommand::CopyText(t) if t == "4827"))
+        );
+        assert!(s.app.copied_images.is_empty());
+    }
     s.shot(98, false, false);
     let latest = s.app.recent.snapshot()[0].image.clone();
     for _ in 0..2 {
@@ -188,8 +344,38 @@ fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
     }
     assert_eq!(s.app.ocr.as_ref().unwrap().text, "Test capture 4827");
     s.click("Test capture 4827");
+    s.key(Key::ArrowRight);
     s.assert_image_copy(&edited, vec![command_key(Key::C), Event::Copy]);
     assert!(Arc::ptr_eq(&edited, &s.app.doc.as_ref().unwrap().image));
+    #[cfg(windows)]
+    {
+        s.app.ocr.as_mut().unwrap().translator.worker = Some(|source, target, _| {
+            assert_eq!(source, "Test capture 4827");
+            assert_eq!(crate::offline::TARGETS[target], "English");
+            Ok("Translated 4827".into())
+        });
+        s.click("Translate offline");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while s.app.ocr.as_ref().unwrap().translator.visible().is_none() {
+            assert!(std::time::Instant::now() < deadline, "{}", s.app.status);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            s.frame(vec![]);
+        }
+        assert_eq!(s.app.ocr.as_ref().unwrap().text, "Test capture 4827");
+        s.click("Translated 4827");
+        s.frame(vec![command_key(Key::A)]);
+        let out = s.frame(vec![Event::Copy]);
+        assert!(
+            out.platform_output
+                .commands
+                .iter()
+                .any(|cmd| matches!(cmd, OutputCommand::CopyText(t) if t == "Translated 4827"))
+        );
+        s.click("Copy translation");
+        assert_eq!(s.app.status, "Text copied");
+        s.click("Show original");
+        assert_eq!(s.app.ocr.as_ref().unwrap().text, "Test capture 4827");
+    }
     s.click("Copy text");
     assert_eq!(s.app.status, "Text copied");
     assert!(s.app.copied_images.is_empty());
@@ -479,6 +665,10 @@ fn dashboard_resumes_the_same_document_and_view_across_navigation() {
     s.app.zoom = 2.;
     s.app.pan = vec2(15., 11.);
     s.app.ocr = Some(Recognition {
+        #[cfg(windows)]
+        language: Default::default(),
+        #[cfg(windows)]
+        translator: Default::default(),
         text: "Corrected".into(),
         pending: None,
         error: String::new(),
@@ -564,4 +754,101 @@ fn cancel_picker_and_clear_history_preserve_the_current_edit() {
     assert!(!s.app.dashboard.shown && !path.exists());
     assert!(Arc::ptr_eq(&s.app.doc.as_ref().unwrap().image, &edited));
     assert!(s.app.doc.as_ref().unwrap().can_undo());
+}
+
+#[cfg(windows)]
+#[test]
+fn language_picker_is_scoped_to_the_selected_capture() {
+    let mut s = Session::new();
+    s.shot(42, true, false);
+    s.click("Languages...");
+    assert!(s.app.dashboard.confirming());
+    assert_eq!(s.app.dashboard.target, 0);
+    assert!(!s.app.dashboard.english.busy());
+    s.click("Cancel");
+    assert!(!s.app.dashboard.confirming());
+    s.click("Languages...");
+    s.shot(71, true, false);
+    assert!(!s.app.dashboard.confirming());
+    assert!(!s.app.dashboard.english.busy());
+    assert!(s.app.copied_images.is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn dashboard_english_preview_is_opt_in_and_preserves_original() {
+    let mut s = Session::new();
+    let mut image = RgbaImage::from_pixel(520, 94, image::Rgba([255; 4]));
+    crate::native::label(
+        &mut image,
+        (109, 21),
+        "\u{4e2d}\u{6587}\u{6d4b}\u{8bd5}",
+        24,
+        [0, 0, 0, 255],
+    )
+    .unwrap();
+    let source = Arc::new(image);
+    let id = s.app.recent.add(source.clone(), Mode::Free, false);
+    s.app.dashboard.arrived(id, true);
+    s.click("Translate to English");
+    assert!(!s.app.dashboard.confirming());
+    let start = std::time::Instant::now();
+    while s.app.dashboard.english.busy() {
+        assert!(start.elapsed().as_secs() < 20);
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        s.frame(vec![]);
+    }
+    assert!(s.app.dashboard.english.showing, "{}", s.app.status);
+    let translated = s.app.dashboard.english.image.clone().unwrap();
+    assert_ne!(source, translated);
+    assert_eq!(source.dimensions(), translated.dimensions());
+    assert!(s.app.copied_images.is_empty());
+    assert!(s.app.doc.is_none() && s.app.ocr.is_none());
+    assert_eq!(s.app.recent.len(), 1);
+    assert!(Arc::ptr_eq(&s.app.recent.snapshot()[0].image, &source));
+    s.click("Original");
+    assert!(!s.app.dashboard.english.showing);
+    s.click("English");
+    assert!(s.app.dashboard.english.showing);
+    s.click("Copy English image");
+    assert!(Arc::ptr_eq(
+        &s.app.copied_images.pop().unwrap(),
+        &translated
+    ));
+    s.assert_image_copy(&source, vec![Event::Copy]);
+    s.shot(96, true, false);
+    assert!(s.app.dashboard.english.image.is_none());
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Requires the staged offline model and CPU worker"]
+fn model_dashboard_languages_and_image_copy() {
+    let mut s = Session::new();
+    let image = Arc::new(crate::native::text_card("Good morning", 42).unwrap());
+    let id = s.app.recent.add(image.clone(), Mode::Free, false);
+    s.app.dashboard.arrived(id, true);
+    s.click("Languages...");
+    s.click("English");
+    s.click("Simplified Chinese");
+    assert_eq!(s.app.dashboard.target, 1);
+    assert!(s.app.dashboard.confirming());
+    s.click("Translate");
+    assert!(s.app.dashboard.english.busy());
+    let start = std::time::Instant::now();
+    while s.app.dashboard.english.busy() {
+        assert!(start.elapsed().as_secs() < 30);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.frame(vec![]);
+    }
+    assert!(s.app.dashboard.english.showing, "{}", s.app.status);
+    s.click("Original");
+    s.click("Simplified Chinese");
+    s.click("Copy translation");
+    let translated = s.app.copied_images.pop().unwrap();
+    assert_ne!(*translated, *image);
+    assert_eq!(*s.app.recent.snapshot()[0].image, *image);
+    let result =
+        ocr::recognize_in((*translated).clone(), "zh-Hans-local".to_string().into()).unwrap();
+    assert!(result.contains('早'), "{result}");
 }

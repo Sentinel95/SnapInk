@@ -1902,9 +1902,10 @@ dependencies = [
 
 [[package]]
 name = "snapink"
-version = "0.6.2"
+version = "0.9.3"
 dependencies = [
  "arboard",
+ "clipboard-win",
  "eframe",
  "image",
  "raw-window-handle",

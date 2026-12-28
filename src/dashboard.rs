@@ -4,6 +4,8 @@ use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy)]
 enum Confirm {
+    #[cfg(windows)]
+    Languages(u64),
     Choose(u64),
     Clear(u64),
     Replace(u64, bool),
@@ -17,11 +19,21 @@ pub(super) struct Dashboard {
     thumbs: HashMap<u64, TextureHandle>,
     preview: Option<(u64, TextureHandle)>,
     confirm: Option<Confirm>,
+    #[cfg(windows)]
+    english: crate::english::Preview,
+    #[cfg(windows)]
+    target: usize,
+    #[cfg(windows)]
+    source: crate::ocr::Tag,
 }
 impl Dashboard {
     pub fn arrived(&mut self, id: u64, show: bool) {
         // A prompt for a different selection must never authorize this one.
         self.confirm = None;
+        #[cfg(windows)]
+        {
+            self.english = Default::default();
+        }
         self.selected = Some(id);
         self.scroll_to_newest = true;
         self.preview = None;
@@ -30,6 +42,10 @@ impl Dashboard {
     pub fn close(&mut self) {
         self.shown = false;
         self.confirm = None;
+        #[cfg(windows)]
+        {
+            self.english = Default::default();
+        }
         self.preview = None;
         self.thumbs.clear();
     }
@@ -76,8 +92,46 @@ fn paint_image(ui: &Ui, tex: &TextureHandle, area: Rect) {
         .rect_stroke(rect, 0, Stroke::new(1., edge(ui)), StrokeKind::Outside);
 }
 
+#[cfg(windows)]
+fn translate_button(ui: &mut Ui) -> Response {
+    // Draw the language mark as strokes so it also works without a CJK UI font.
+    let label = "Translate to English";
+    let font = TextStyle::Button.resolve(ui.style());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, ui.visuals().text_color());
+    let response = ui.add(Button::new("").min_size(vec2(galley.size().x + 49., 32.)));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let origin = response.rect.left_center() + vec2(10., -10.);
+    let p = |x, y| origin + vec2(x, y);
+    let pen = Stroke::new(1.6, accent(ui));
+    let line = |a, b| {
+        ui.painter().line_segment([a, b], pen);
+    };
+    line(p(6., 0.), p(7., 2.));
+    line(p(0., 4.), p(13., 4.));
+    line(p(10., 4.), p(7., 10.));
+    line(p(7., 10.), p(1., 15.));
+    line(p(3., 6.), p(9., 13.));
+    line(p(11., 19.), p(15.5, 8.));
+    line(p(15.5, 8.), p(20., 19.));
+    line(p(13., 15.), p(18., 15.));
+    ui.painter().galley(
+        p(28., 10. - galley.size().y * 0.5),
+        galley,
+        ui.visuals().text_color(),
+    );
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text("Translate this image offline using automatic OCR")
+}
+
 #[derive(Clone, Copy)]
 enum Command {
+    #[cfg(windows)]
+    English,
+    #[cfg(windows)]
+    CopyEnglish,
     Choose,
     Open(Target),
     Edit,
@@ -112,6 +166,8 @@ fn capture_menu(resp: &Response, id: u64, preview: bool, editing: bool) -> Optio
             }
             item(ui, "Copy image", Command::Copy);
             item(ui, "Extract text (OCR)", Command::Read);
+            #[cfg(windows)]
+            item(ui, "Translate to English", Command::English);
             ui.separator();
             item(ui, "Remove from history", Command::Remove);
         });
@@ -155,6 +211,12 @@ impl App {
             return;
         };
         let (title, hint, button) = match action {
+            #[cfg(windows)]
+            Confirm::Languages(_) => (
+                "Translate offline",
+                "Auto reads Chinese and your default Windows OCR language. For other scripts, select an installed recognizer. Translation runs on this PC.",
+                "Translate",
+            ),
             Confirm::Choose(_) => (
                 "Open with",
                 "Open a temporary PNG of the original capture. Your default app stays the same.",
@@ -177,6 +239,42 @@ impl App {
         let modal = Modal::new(Id::unique("dashboard prompt")).show(ctx, |ui| {
             ui.set_width(365.);
             ui.heading(title);
+            #[cfg(windows)]
+            if matches!(action, Confirm::Languages(_)) {
+                crate::offline::pack_controls(ui, self.hwnd);
+                ui.separator();
+                if crate::offline::installed() {
+                    ui.label("Read text using");
+                    ComboBox::from_id_salt("translation OCR")
+                        .width(340.)
+                        .selected_text(self.dashboard.source.label())
+                        .show_ui(ui, |ui| {
+                            for (tag, name) in crate::ocr::languages() {
+                                ui.selectable_value(&mut self.dashboard.source, tag, name);
+                            }
+                        });
+                    ui.add_space(6.);
+                    ui.label("Translate to");
+                    let targets = crate::offline::TARGETS;
+                    ComboBox::from_id_salt("translation language")
+                        .width(340.)
+                        .selected_text(targets[self.dashboard.target])
+                        .show_ui(ui, |ui| {
+                            for (i, &name) in targets.iter().enumerate() {
+                                ui.selectable_value(&mut self.dashboard.target, i, name);
+                            }
+                        });
+                    ui.add_space(8.);
+                }
+            }
+            #[cfg(windows)]
+            if matches!(action, Confirm::Languages(_)) && !crate::offline::installed() {
+                ui.weak(
+                    "Without the pack, Translate to English uses the basic Chinese dictionary.",
+                );
+                cancel = quiet(ui, "Cancel").clicked();
+                return;
+            }
             ui.label(hint);
             ui.add_space(8.);
             let choosing = matches!(action, Confirm::Choose(_));
@@ -211,6 +309,23 @@ impl App {
         if accept {
             self.dashboard.confirm = None;
             match action {
+                #[cfg(windows)]
+                Confirm::Languages(id) => {
+                    if self.dashboard.selected == Some(id)
+                        && let Some(shot) = shots.iter().find(|s| s.id == id)
+                    {
+                        self.dashboard.preview = None;
+                        self.status = match self.dashboard.english.begin(
+                            id,
+                            shot.image.clone(),
+                            Some((self.dashboard.source, self.dashboard.target)),
+                        ) {
+                            Ok(()) => "Translating offline...".into(),
+                            Err(e) => e,
+                        };
+                        ctx.request_repaint();
+                    }
+                }
                 Confirm::Choose(id) => {
                     if let Some(shot) = shots.iter().find(|s| s.id == id) {
                         self.status = self.viewer.open(self.hwnd, shot, target);
@@ -350,6 +465,16 @@ impl App {
             .find(|s| Some(s.id) == dash.selected)
             .unwrap_or(first);
         let editing = self.editing_id == Some(shot.id);
+        #[cfg(windows)]
+        {
+            if let Some(message) = dash.english.poll(shot.id) {
+                self.status = message;
+                dash.preview = None;
+            }
+            if dash.english.busy() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            }
+        }
         Frame::NONE.inner_margin(18).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
@@ -372,6 +497,48 @@ impl App {
                     }
                 });
             });
+            #[cfg(windows)]
+            ui.horizontal(|ui| {
+                if dash.english.busy() {
+                    ui.spinner();
+                    ui.label("Translating...");
+                    if ui.button("Cancel").clicked() {
+                        dash.english = Default::default();
+                        self.status = "Translation cancelled".into();
+                    }
+                } else if dash.english.image.is_some() {
+                    let target = crate::offline::TARGETS[dash.english.target];
+                    for (name, show) in [("Original", false), (target, true)] {
+                        if ui
+                            .selectable_label(dash.english.showing == show, name)
+                            .clicked()
+                        {
+                            dash.english.showing = show;
+                            dash.preview = None;
+                        }
+                    }
+                    if ui
+                        .button(if dash.english.target != 0 {
+                            "Copy translation"
+                        } else {
+                            "Copy English image"
+                        })
+                        .clicked()
+                    {
+                        command = Some(Command::CopyEnglish);
+                    }
+                } else if translate_button(ui).clicked() {
+                    command = Some(Command::English);
+                }
+                if !dash.english.busy()
+                    && ui
+                        .button("Languages...")
+                        .on_hover_text("Choose the OCR language and translation target")
+                        .clicked()
+                {
+                    dash.confirm = Some(Confirm::Languages(shot.id));
+                }
+            });
             let (area, preview) = ui.allocate_exact_size(
                 vec2(ui.available_width(), (ui.available_height() - 60.).max(40.)),
                 Sense::click(),
@@ -380,6 +547,19 @@ impl App {
                 command = Some(action);
             }
             if dash.preview.as_ref().map(|p| p.0) != Some(shot.id) {
+                #[cfg(windows)]
+                let translated = dash
+                    .english
+                    .image
+                    .as_ref()
+                    .filter(|_| dash.english.showing)
+                    .map(|image| {
+                        let mut copy = shot.clone();
+                        copy.image = image.clone();
+                        copy
+                    });
+                #[cfg(windows)]
+                let shot = translated.as_ref().unwrap_or(shot);
                 dash.preview = Some((shot.id, texture(&ctx, shot, 1600)));
             }
             paint_image(ui, &dash.preview.as_ref().unwrap().1, area.shrink(10.));
@@ -427,6 +607,26 @@ impl App {
             });
         });
         match command {
+            #[cfg(windows)]
+            Some(Command::English) => {
+                if dash.english.image.is_some() && dash.english.target == 0 {
+                    dash.english.showing = true;
+                    dash.preview = None;
+                } else if !dash.english.busy() {
+                    dash.preview = None;
+                    self.status = match dash.english.begin(shot.id, shot.image.clone(), None) {
+                        Ok(()) => "Translating to English offline...".into(),
+                        Err(e) => e,
+                    };
+                    ctx.request_repaint();
+                }
+            }
+            #[cfg(windows)]
+            Some(Command::CopyEnglish) => {
+                if let Some(image) = dash.english.image.clone() {
+                    self.copy_pixels(image, "Translated image copied");
+                }
+            }
             Some(Command::Choose) => {
                 self.viewer.refresh();
                 dash.confirm = Some(Confirm::Choose(shot.id));

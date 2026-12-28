@@ -23,17 +23,31 @@ mod edit;
 #[cfg(windows)]
 mod editor;
 #[cfg(windows)]
+mod english;
+#[cfg(windows)]
+mod english_paint;
+#[cfg(windows)]
 mod native;
 #[cfg(windows)]
 mod ocr;
+#[cfg(windows)]
+mod offline;
+#[cfg(windows)]
+mod translation_ocr;
 mod output;
 mod recent;
 mod settings;
 mod style;
 #[cfg(windows)]
+mod translation;
+#[cfg(windows)]
 mod tray;
 mod view;
 mod viewer;
+#[cfg(windows)]
+mod zh_local;
+#[cfg(windows)]
+mod zh_rules;
 use capture::Action;
 use settings::{Mode, Output, Prefs, Shortcut};
 
@@ -135,6 +149,10 @@ struct Draft {
     error: String,
 }
 struct Recognition {
+    #[cfg(windows)]
+    language: ocr::Tag,
+    #[cfg(windows)]
+    translator: translation::PanelState,
     text: String,
     pending: Option<Receiver<Result<String, String>>>,
     error: String,
@@ -353,6 +371,23 @@ impl App {
         if !copy {
             return;
         }
+        #[cfg(windows)]
+        if !self.dashboard.shown
+            && self.direct_copy_id.is_none()
+            && let Some(ocr) = &self.ocr
+            && ocr.pending.is_none()
+            && ocr.error.is_empty()
+            && ctx.memory(|m| m.has_focus(ocr.translator.field_id()))
+            && let Some(state) = TextEdit::load_state(ctx, ocr.translator.field_id())
+            && let Some(range) = state.cursor.char_range()
+            && !range.is_empty()
+        {
+            let selected = range.slice_str(ocr.translator.visible().unwrap_or(&ocr.text));
+            if !selected.is_empty() {
+                self.status = output::copy_text(ctx, selected);
+                return;
+            }
+        }
         if self.dashboard.shown || self.direct_copy_id.is_some() {
             let id = if self.dashboard.shown {
                 self.dashboard.selected
@@ -372,6 +407,13 @@ impl App {
         }
     }
     fn recognize(&mut self, ctx: &Context) {
+        self.recognize_as(
+            ctx,
+            #[cfg(windows)]
+            self.prefs.language,
+        );
+    }
+    fn recognize_as(&mut self, ctx: &Context, #[cfg(windows)] language: ocr::Tag) {
         let Some(doc) = &self.doc else { return };
         if self.ocr.as_ref().is_some_and(|r| r.pending.is_some()) {
             return;
@@ -380,12 +422,20 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         self.ocr = Some(Recognition {
+            #[cfg(windows)]
+            language,
+            #[cfg(windows)]
+            translator: Default::default(),
             text: String::new(),
             pending: Some(rx),
             error: String::new(),
         });
         thread::spawn(move || {
-            let _ = tx.send(ocr::recognize((*img).clone()));
+            #[cfg(windows)]
+            let result = ocr::recognize_in((*img).clone(), language);
+            #[cfg(not(windows))]
+            let result = ocr::recognize((*img).clone());
+            let _ = tx.send(result);
             ctx.request_repaint();
         });
     }
@@ -479,11 +529,21 @@ impl App {
                     self.status.clear();
                 }
                 capture::Event::Image(img, read) => {
-                    if editor::parked(self.hwnd as _) {
+                    #[cfg(windows)]
+                    let suppress = editor::parked_or_minimized(self.hwnd as _)
+                        || self.exit
+                        || ctx.input(|i| i.viewport().close_requested());
+                    #[cfg(target_os = "macos")]
+                    let suppress = editor::parked(self.hwnd as _);
+                    if suppress {
                         self.dashboard.shown = true;
                         continue;
                     }
                     self.edit_capture(img, read, ctx);
+                    #[cfg(windows)]
+                    if !editor::foreground_ui(self.hwnd as _) {
+                        continue;
+                    }
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                 }
                 capture::Event::Error(err) => {
@@ -661,7 +721,7 @@ impl App {
                             }
                             if ui
                                 .button("OCR")
-                                .on_hover_text(platform_hint!("Extract text offline   Ctrl+R"))
+                                .on_hover_text(platform_hint!("Extract text   Ctrl+R"))
                                 .clicked()
                             {
                                 self.recognize(ui.ctx())
@@ -750,11 +810,6 @@ impl App {
             )
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(9., 10.), Sense::hover());
-                    ui.painter()
-                        .circle_filled(r.center(), 3.7, Color32::from_rgb(31, 183, 130));
-                    ui.weak("Offline");
-                    ui.add_space(11.);
                     if !self.dashboard.shown
                         && let Some(doc) = &self.doc
                     {
@@ -856,3 +911,6 @@ impl Drop for App {
         }
     }
 }
+
+#[cfg(all(test, windows))]
+mod isolated_tests;

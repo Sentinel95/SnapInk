@@ -1,8 +1,13 @@
 use std::{env, fs, path::PathBuf, process::Command};
+#[path = "src/lexicon_build.rs"]
+mod lexicon_build;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        lexicon_build::generate(&out);
+    }
     let mut ico = vec![0, 0, 1, 0, 4, 0];
     let mut body = vec![];
     for side in [16usize, 32, 64, 128] {

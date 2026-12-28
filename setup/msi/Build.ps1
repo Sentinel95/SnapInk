@@ -2,8 +2,8 @@ param(
     [switch]$OfflineLink,
     [string]$Wix = "$env:WIX\bin",
     [string]$Out = "$PSScriptRoot\..\..\target\msi",
-    [string]$Version = '0.6.2',
-    [string]$ProductCode = 'BE12A722-60D5-428F-97D3-A28081A0EE3C'
+    [string]$Version = '0.9.3',
+    [string]$ProductCode = '17373A69-BF91-458A-B280-A1492942462B'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -14,6 +14,30 @@ $Wix = (Resolve-Path $Wix).Path
 $Project = (Resolve-Path "$PSScriptRoot\..\..").Path
 $exe = (Resolve-Path "$Project\target\release\SnapInk.exe").Path
 if(!(Select-String -Path "$Project\Cargo.toml" -SimpleMatch ('version = "'+$Version+'"'))){throw "Version mismatch"}
+
+# Only package files explicitly staged for the offline translator. Never
+# download a model or run an installer custom action to populate this folder.
+$translator = "$Project\target\release\Translator"
+$payload = @(Get-ChildItem -LiteralPath $translator -File -Force | Sort-Object Name)
+foreach ($required in 'SnapInkTranslate.exe', 'llama.dll', 'ggml.dll', 'ggml-base.dll', 'libomp.dll', 'ggml-cpu-x64.dll', 'LICENSE-llama.cpp.txt', 'LICENSE-LLVM-OpenMP.txt', 'LICENSE-Hy-MT2.txt') {
+    if ($required -notin $payload.Name) { throw "Missing Translator\$required" }
+}
+$entries = foreach ($file in $payload) {
+    if ($file.PSIsContainer -or $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+        !$file.Length -or $file.Extension -in '.pdb','.obj','.lib','.exp','.ilk','.log','.tmp' -or
+        ($file.Name -notmatch '^(SnapInkTranslate\.exe|(ggml(-base|-cpu-[a-z0-9]+)?|libomp|llama)\.dll|LICENSE-(Hy-MT2|llama\.cpp|LLVM-OpenMP)\.txt)$')) {
+        throw "Unexpected item in Translator staging folder: $($file.Name)"
+    }
+    $id = 'Translator_' + ($file.Name -replace '[^A-Za-z0-9_.]', '_')
+    $name = [Security.SecurityElement]::Escape($file.Name)
+    '<File Id="{0}" Name="{1}" Source="$(var.Project)\target\release\Translator\{1}" />' -f $id, $name
+}
+@(
+    '<Include xmlns="http://schemas.microsoft.com/wix/2006/wi">'
+    $entries
+    '</Include>'
+) | Set-Content -LiteralPath "$Out\Translator.wxi" -Encoding UTF8
+
 $iconFile = Get-ChildItem "$Project\target\release\build\snapink*\*\out\icon.ico","$Project\target\release\build\snapink-*\out\icon.ico" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Copy-Item -LiteralPath $iconFile.FullName -Destination "$Out\SnapInk.ico" -Force
 

@@ -1,0 +1,49 @@
+SnapInk Windows offline Chinese OCR
+===================================
+
+PP-OCRv3 detection and recognition weights and Chinese character dictionary
+Copyright (c) 2016 PaddlePaddle Authors. All Rights Reserved.
+https://github.com/PaddlePaddle/PaddleOCR
+Apache License 2.0, see LICENSE-PaddleOCR.txt.
+
+ONNX exports distributed by Kazuhito Takahashi (Kazuhito00)
+https://github.com/Kazuhito00/PaddleOCRv3-ONNX-Sample/tree/507132aeab35c62336bf0153c21c40c6e9e4c68e/ppocr_onnx/model
+Apache License 2.0. Both ONNX files are included unchanged.
+
+Source locations and Git blob identifiers
+det_model/ch_PP-OCRv3_det_infer.onnx  970c1e96ab377a2fe8fc104a84aecc26237a4daf
+rec_model/ch_PP-OCRv3_rec_infer.onnx  b77dc31331839f86955d0aed0c4df99ecbd975a3
+PaddlePaddle/PaddleOCR ppocr/utils/ppocr_keys_v1.txt  b75af2130342e619dbb9f3f87dc8b74aa27b4a76
+
+SnapInk embeds these assets in the executable and runs inference locally
+using Windows Machine Learning. No additional OCR service is required.
+
+Chinese to English dictionary for Dashboard
+===========================================
+
+CC-CEDICT contributors, published by MDBG, 2026-12-27 edition.
+Referenced work: CEDICT, Copyright (C) 1997, 1998 Paul Andrew Denisowski.
+https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+https://cc-cedict.org/wiki/
+Source mirror: https://github.com/rhcarvalho/cedict
+Original Git blob: ecd12d578acc98c178f6e543bf3a97b38af0dab3
+
+SnapInk generates a compact dictionary from this data by selecting short
+English definitions, removing pronunciation and usage notes, and deriving
+traditional-to-simplified character mappings. The source and adapted
+dictionary data are licensed under Creative Commons Attribution-ShareAlike
+4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Windows offline translator
+==========================
+
+Hy-MT2-1.8B-Q4_K_M.gguf, Copyright (C) 2026 Tencent.
+https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF
+The unmodified model is distributed under the Apache License 2.0.
+See Translator/LICENSE-Hy-MT2.txt.
+
+llama.cpp and ggml, release b13368 (Windows CPU x64).
+https://github.com/ggml-org/llama.cpp/releases/tag/b13368
+See Translator/LICENSE-llama.cpp.txt for MIT terms and
+Translator/LICENSE-LLVM-OpenMP.txt for the OpenMP runtime license.

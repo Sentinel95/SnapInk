@@ -6,6 +6,14 @@ use windows_sys::{
 };
 
 pub fn choose(owner: isize, save: bool) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, save, false)
+}
+
+pub fn choose_pack(owner: isize) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, false, true)
+}
+
+fn choose_file(owner: isize, save: bool, pack: bool) -> Result<Option<PathBuf>, String> {
     let mut file = vec![0u16; 32768];
     if save {
         let name: Vec<u16> = "SnapInk.png".encode_utf16().collect();
@@ -16,12 +24,14 @@ pub fn choose(owner: isize, save: bool) -> Result<Option<PathBuf>, String> {
         hwndOwner: owner as HWND,
         lpstrFile: file.as_mut_ptr(),
         nMaxFile: file.len() as u32,
-        lpstrFilter: if save {
+        lpstrFilter: if pack {
+            w!("Hy-MT2 translation pack\0*.gguf\0")
+        } else if save {
             w!("PNG image\0*.png\0")
         } else {
             w!("Images\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0")
         },
-        lpstrDefExt: w!("png"),
+        lpstrDefExt: if pack { w!("gguf") } else { w!("png") },
         nFilterIndex: 1,
         Flags: OFN_EXPLORER
             | OFN_NOCHANGEDIR

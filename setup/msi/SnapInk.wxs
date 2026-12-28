@@ -7,7 +7,7 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              InstallPrivileges="limited" Platform="x64" Description="$(var.App) Setup"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version of SnapInk is already installed." Schedule="afterInstallInitialize"/>
-    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Media Id="1" Cabinet="SnapInk.cab" EmbedCab="yes" CompressionLevel="mszip"/>
     <Condition Message="SnapInk requires 64-bit Windows 11 or later.">Installed OR (VersionNT64 AND WINDOWSBUILD &gt;= 22000)</Condition>
     <Property Id="PREVIOUSRUN" Secure="yes">
       <RegistrySearch Id="SnapInkRun" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="SnapInk" Type="raw" Win64="yes"/>
@@ -24,8 +24,17 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder"><Directory Id="LocalPrograms" Name="Programs">
           <Directory Id="INSTALLFOLDER" Name="$(var.App)">
+            <Directory Id="TRANSLATORFOLDER" Name="Translator">
+              <Component Id="OfflineTranslator" Guid="9A2C8CD9-E1DF-4936-986F-A308EB8C0CD6" Win64="yes">
+                <?include "$(var.Assets)\Translator.wxi"?>
+                <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Translator" Type="string" Value="[TRANSLATORFOLDER]" KeyPath="yes"/>
+                <RemoveFolder Id="RemoveTranslatorFolder" On="uninstall"/>
+              </Component>
+            </Directory>
             <Component Id="Editor" Guid="10ABCB02-BE9C-4208-AFF2-76F271492A08" Win64="yes">
               <File Id="EditorExe" Name="$(var.App).exe" Source="$(var.EditorExe)" />
+              <File Id="PaddleLicense" Name="LICENSE-PaddleOCR.txt" Source="$(var.Project)\models\LICENSE-PaddleOCR.txt"/>
+              <File Id="OcrNotices" Name="THIRD-PARTY-NOTICES.txt" Source="$(var.Project)\models\THIRD-PARTY-NOTICES.txt"/>
               <File Id="Readme" Name="README.md" Source="$(var.Project)\README.md"/>
               <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Location" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
               <RemoveFolder Id="RemoveEditorFolder" On="uninstall"/>
@@ -47,6 +56,7 @@
     </Directory>
     <Feature Id="EditorFeature" Title="$(var.App)" Level="1">
       <ComponentRef Id="Editor"/><ComponentRef Id="Startup"/>
+      <ComponentRef Id="OfflineTranslator"/>
     </Feature>
     <Feature Id="DesktopFeature" Title="Desktop shortcut" Level="2">
       <Condition Level="1">DESKTOPSHORTCUT = "1"</Condition>
@@ -72,7 +82,7 @@
         <Control Id="Location" Type="Text" X="20" Y="60" Width="330" Height="16" Text="{\WixUI_Font_Title}Install for your Windows account"/>
         <Control Id="Path" Type="Text" X="20" Y="78" Width="330" Height="30" NoPrefix="yes" Text="[INSTALLFOLDER]"/>
         <Control Id="Desktop" Type="CheckBox" X="20" Y="111" Width="324" Height="17" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Also create a desktop shortcut"/>
-        <Control Id="Register" Type="Text" X="20" Y="146" Width="330" Height="34" Text="Setup adds SnapInk to Start and keeps your capture shortcuts and sign-in preference."/>
+        <Control Id="Register" Type="Text" X="20" Y="146" Width="330" Height="34" Text="The optional AI translation pack is a separate download. Setup keeps your shortcuts and sign-in preference."/>
         <Control Id="Default" Type="Text" X="20" Y="185" Width="330" Height="40" Text="Save any open edits and quit SnapInk from the tray before installing. Capture history is cleared when you quit."/>
         <Control Id="Bottom" Type="Line" X="0" Y="234" Width="370" Height="0"/>
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back">

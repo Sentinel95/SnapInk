@@ -1,6 +1,22 @@
-use crate::{ocr, settings::Output};
+#[cfg(any(test, target_os = "macos"))]
+use crate::ocr;
+use crate::settings::Output;
 use image::RgbaImage;
 use std::{borrow::Cow, sync::Arc};
+
+pub fn copy_text(_ctx: &eframe::egui::Context, text: &str) -> String {
+    #[cfg(all(windows, not(test)))]
+    {
+        copy(Content::Text(text.to_owned()))
+            .map(|_| "Text copied".into())
+            .unwrap_or_else(|e| e)
+    }
+    #[cfg(any(test, not(windows)))]
+    {
+        _ctx.copy_text(text.to_owned());
+        "Text copied".into()
+    }
+}
 
 pub enum Content<'a> {
     Image(&'a RgbaImage),
@@ -8,16 +24,105 @@ pub enum Content<'a> {
 }
 
 pub fn copy(content: Content<'_>) -> Result<(), String> {
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| match content {
+    #[cfg(windows)]
+    if let Content::Text(text) = &content {
+        return windows_text(text);
+    }
+    retry_busy(|| {
+        arboard::Clipboard::new().and_then(|mut clipboard| match &content {
             Content::Image(image) => clipboard.set_image(arboard::ImageData {
                 width: image.width() as usize,
                 height: image.height() as usize,
                 bytes: Cow::Borrowed(image.as_raw()),
             }),
-            Content::Text(text) => clipboard.set_text(text),
+            Content::Text(text) => clipboard.set_text(text.as_str()),
         })
-        .map_err(|e| format!("Copy failed. {e}"))
+    })
+    .map_err(|e| format!("Copy failed. {e}"))
+}
+
+#[cfg(windows)]
+fn windows_text(text: &str) -> Result<(), String> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
+    if text.trim().is_empty() || text.contains('\0') {
+        return Err("No usable text to copy. Clipboard unchanged.".into());
+    }
+    // Keep the message-only clipboard owner alive for the worker's lifetime.
+    // Windows destroys it when its owning thread exits.
+    thread_local! { static OWNER: std::cell::Cell<HWND> = const {std::cell::Cell::new(null_mut())}; }
+    let mut hwnd = OWNER.get();
+    if hwnd.is_null() {
+        hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                w!("STATIC"),
+                null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                null_mut(),
+                null(),
+            )
+        };
+        OWNER.set(hwnd);
+    }
+    if hwnd.is_null() {
+        return Err("Unable to create clipboard owner.".into());
+    }
+    let result = retry_busy(|| {
+        let _guard = clipboard_win::Clipboard::new_for(hwnd.cast())
+            .map_err(|_| arboard::Error::ClipboardOccupied)?;
+        clipboard_win::raw::set_string(text).map_err(|e| arboard::Error::Unknown {
+            description: format!("Windows clipboard error {e:?}"),
+        })?;
+        // Check only our newly written CF_UNICODETEXT while the clipboard
+        // is still locked. Never inspect its previous contents.
+        let mut actual = Vec::new();
+        clipboard_win::raw::get_string(&mut actual).map_err(|e| arboard::Error::Unknown {
+            description: format!("Unable to verify copied text. {e:?}"),
+        })?;
+        if actual != text.as_bytes() {
+            return Err(arboard::Error::Unknown {
+                description: "Windows did not retain the complete text.".into(),
+            });
+        }
+        Ok(())
+    });
+    result.map_err(|e| format!("Copy failed. {e}"))
+}
+
+// Only retry failure to open. Never repeat a partially completed write.
+fn retry_busy(mut write: impl FnMut() -> Result<(), arboard::Error>) -> Result<(), arboard::Error> {
+    for delay in [15, 30, 60, 100, 150, 250, 350] {
+        match write() {
+            Err(arboard::Error::ClipboardOccupied) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay))
+            }
+            other => return other,
+        }
+    }
+    write()
+}
+
+#[test]
+fn transient_clipboard_lock() {
+    let mut tries = 0;
+    retry_busy(|| {
+        tries += 1;
+        if tries <= 2 {
+            Err(arboard::Error::ClipboardOccupied)
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap();
+    assert_eq!(tries, 3);
 }
 
 #[derive(Debug)]
@@ -28,18 +133,29 @@ pub enum Delivery {
 
 // This runs on the capture worker, independent of editor visibility. Finish
 // recognition before opening the clipboard. A failed read must not clear it.
+#[cfg(any(test, target_os = "macos"))]
 pub fn deliver(
     image: impl Into<Arc<RgbaImage>>,
     read: bool,
     outputs: [Output; 2],
     write: impl FnOnce(Content<'_>) -> Result<(), String>,
 ) -> Result<Delivery, String> {
+    deliver_with(image, read, outputs, write, ocr::recognize)
+}
+
+pub fn deliver_with(
+    image: impl Into<Arc<RgbaImage>>,
+    read: bool,
+    outputs: [Output; 2],
+    write: impl FnOnce(Content<'_>) -> Result<(), String>,
+    recognize: impl FnOnce(RgbaImage) -> Result<String, String>,
+) -> Result<Delivery, String> {
     let image = image.into();
     if outputs[usize::from(read)] == Output::Preview {
         return Ok(Delivery::Preview(image, read));
     }
     if read {
-        let text = ocr::recognize(Arc::unwrap_or_clone(image))?;
+        let text = recognize(Arc::unwrap_or_clone(image))?;
         write(Content::Text(text))?;
         Ok(Delivery::Copied("Text copied"))
     } else {

@@ -25,6 +25,10 @@ use windows_sys::{
     core::w,
 };
 
+const SET_LANGUAGE: u32 = WM_APP + 82;
+pub fn language(tid: u32, id: usize) -> bool {
+    post(tid, SET_LANGUAGE, id, 0)
+}
 const REQUEST: u32 = WM_APP + 77;
 const SET_MODE: u32 = WM_APP + 78;
 const REBIND: u32 = WM_APP + 79;
@@ -51,6 +55,11 @@ pub enum Event {
     Error(String),
     Quit,
     Tray(bool),
+}
+// Keep queued data available to the next explicit Open without asking eframe
+// to paint a parked window. Lifecycle commands must always wake the UI.
+fn wakes_ui(event: &Event, foreground: bool) -> bool {
+    foreground || matches!(event, Event::Ready(..) | Event::Quit | Event::Tray(_))
 }
 pub fn request(tid: u32, action: Action) -> bool {
     post(tid, REQUEST, action as usize, 0)
@@ -83,6 +92,13 @@ fn post(tid: u32, what: u32, w: usize, l: isize) -> bool {
 
 struct Bindings([Option<i32>; 2], HWND);
 impl Bindings {
+    fn hotkey(&self, id: usize) -> Option<Choice> {
+        match self.0.iter().position(|v| *v == Some(id as i32)) {
+            Some(0) => Some(Choice::Capture),
+            Some(1) => Some(Choice::Read),
+            _ => None,
+        }
+    }
     fn set(&mut self, i: usize, keys: &mut [Shortcut; 2], key: Shortcut) -> Result<(), String> {
         let owner = self.1;
         self.change(
@@ -140,11 +156,73 @@ impl Drop for Bindings {
     }
 }
 
+// Explorer may be restarting when we close to the tray. A failed NIM_MODIFY
+// is not an Open request. Check again before declaring the tray inaccessible.
+#[derive(Default)]
+struct TrayRecovery {
+    timer: usize,
+    attempts: u8,
+}
+impl TrayRecovery {
+    fn check(&mut self, present: bool, tick: bool) -> Option<bool> {
+        if !present {
+            if self.timer == 0 {
+                self.timer = unsafe { SetTimer(null_mut(), 0, 2000, None) };
+            }
+            if tick {
+                self.attempts += 1;
+            }
+            if self.timer != 0 && self.attempts < 10 {
+                return None;
+            }
+        }
+        if self.timer != 0 {
+            unsafe {
+                KillTimer(null_mut(), self.timer);
+            }
+            *self = Self::default();
+        }
+        Some(present)
+    }
+}
+
+// Hide the editor from the captured frame without destroying its taskbar
+// button. Never change a parked window's visibility on capture completion.
+struct CaptureCloak(HWND);
+impl CaptureCloak {
+    fn begin(hwnd: HWND) -> Result<Self, String> {
+        let on = 1i32;
+        if unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CLOAK as u32, (&raw const on).cast(), 4) } < 0
+        {
+            return Err("Cannot exclude the editor. Close it to the tray and retry.".into());
+        }
+        Ok(Self(hwnd))
+    }
+}
+impl Drop for CaptureCloak {
+    fn drop(&mut self) {
+        let off = 0i32;
+        unsafe {
+            DwmSetWindowAttribute(self.0, DWMWA_CLOAK as u32, (&raw const off).cast(), 4);
+        }
+    }
+}
 pub fn start(
+    owner: isize,
+    ctx: Context,
+    prefs: Prefs,
+    recent: Recent,
+) -> (Receiver<Event>, thread::JoinHandle<()>) {
+    start_with(owner, ctx, prefs, recent, take, output::copy)
+}
+
+pub(crate) fn start_with(
     owner: isize,
     ctx: Context,
     mut prefs: Prefs,
     recent: Recent,
+    take_frame: impl Fn(Prefs, Action) -> Result<Option<Shot>, String> + Send + 'static,
+    write: impl Fn(output::Content<'_>) -> Result<(), String> + Send + 'static,
 ) -> (Receiver<Event>, thread::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel();
     let worker = thread::spawn(move || unsafe {
@@ -155,20 +233,31 @@ pub fn start(
         let tid = GetCurrentThreadId();
         let icon = tray::Tray::new();
         let mut bindings = Bindings([None; 2], icon.hwnd());
+        #[cfg(test)]
+        {
+            bindings.0 = [Some(1), Some(2)];
+        }
+        #[cfg(not(test))]
         for (i, key) in prefs.shortcuts.into_iter().enumerate() {
             let _ = bindings.set(i, &mut prefs.shortcuts, key);
         }
         let emit = |event| {
+            let wake = wakes_ui(&event, editor::foreground_ui(hwnd));
             let _ = tx.send(event);
-            ctx.request_repaint();
+            if wake {
+                ctx.request_repaint();
+            }
         };
         let mut summary = String::new();
-        let fail = |message: String, summary: &mut String| {
-            if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
-                icon.error(&message);
-            }
+        let report = |message: String, summary: &mut String| {
             summary.clone_from(&message);
             emit(Event::Error(message));
+        };
+        let fail = |message: String, summary: &mut String| {
+            if !editor::foreground_ui(hwnd) {
+                icon.error(&message);
+            }
+            report(message, summary);
         };
         let save = |prefs: Prefs, active, summary: &mut String| {
             emit(Event::Config(prefs, active));
@@ -178,64 +267,84 @@ pub fn start(
                 summary.clear();
             }
         };
+        #[cfg(not(test))]
         let has_tray = icon.add();
-        if !has_tray && editor::parked(hwnd) {
+        #[cfg(test)]
+        let has_tray = true;
+        let mut recovery = TrayRecovery::default();
+        if recovery.check(has_tray, false) == Some(false) && editor::parked(hwnd) {
             editor::open(hwnd);
         }
-        let mut attempts = 0;
-        let mut retry = if has_tray {
-            0
+        let mut key_timer = if bindings.active().contains(&false) {
+            SetTimer(null_mut(), 0, 3000, None)
         } else {
-            SetTimer(null_mut(), 0, 2000, None)
+            0
         };
         emit(Event::Ready(tid, bindings.active(), has_tray));
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             if IsWindow(hwnd) == 0 {
                 break;
             }
-            let from_tray = matches!(msg.message, tray::ICON | tray::CLICK);
+            let from_tray = msg.message == tray::CLICK;
+            let retry_tray = msg.message == WM_TIMER
+                && msg.hwnd.is_null()
+                && recovery.timer != 0
+                && msg.wParam == recovery.timer;
+            let shell_restarted = msg.message == tray::RECREATE && msg.hwnd == icon.hwnd();
             let choice = match msg.message {
-                tray::ICON | tray::CLICK => match msg.lParam as u32 {
-                    WM_LBUTTONUP => Choice::Open,
+                // Route posted callbacks through the same gesture checks as
+                // sent callbacks, including callbacks during nested loops.
+                tray::ICON => {
+                    DispatchMessageW(&msg);
+                    continue;
+                }
+                tray::CLICK if msg.hwnd == icon.hwnd() => match msg.lParam as u32 {
+                    WM_LBUTTONUP if icon.take_open_click() => Choice::Open,
                     WM_RBUTTONUP => match icon.menu(prefs, bindings.active(), &summary) {
                         Some(choice) => choice,
                         None => continue,
                     },
                     _ => continue,
                 },
-                WM_TIMER if retry != 0 && msg.wParam == retry => {
-                    attempts += 1;
-                    let ok = icon.present();
-                    if ok || attempts >= 10 {
-                        KillTimer(null_mut(), retry);
-                        retry = 0;
-                    }
-                    if ok {
-                        emit(Event::Tray(true));
-                    }
-                    continue;
-                }
-                tray::RECREATE => {
-                    let ok = icon.add();
-                    if !ok {
-                        editor::open(hwnd);
-                        if retry == 0 {
-                            attempts = 0;
-                            retry = SetTimer(null_mut(), 0, 2000, None);
+                WM_TIMER if key_timer != 0 && msg.wParam == key_timer => {
+                    let before = bindings.active();
+                    for (i, key) in prefs.shortcuts.into_iter().enumerate() {
+                        if !before[i] {
+                            let _ = bindings.set(i, &mut prefs.shortcuts, key);
                         }
                     }
-                    emit(Event::Tray(ok));
-                    continue;
-                }
-                HIDE => {
-                    if !icon.present() {
-                        editor::open(hwnd);
-                        emit(Event::Tray(false));
+                    if bindings.active() != before {
+                        emit(Event::Config(prefs, bindings.active()));
+                    }
+                    if !bindings.active().contains(&false) {
+                        KillTimer(null_mut(), key_timer);
+                        key_timer = 0;
                     }
                     continue;
                 }
-                tray::OPEN => Choice::Open,
+                _ if retry_tray
+                    || shell_restarted
+                    || (msg.message == HIDE && msg.hwnd.is_null()) =>
+                {
+                    let present = if shell_restarted {
+                        icon.add()
+                    } else {
+                        icon.present()
+                    };
+                    let recovering = recovery.timer != 0;
+                    if let Some(ok) = recovery.check(present, retry_tray) {
+                        if !ok && editor::parked(hwnd) {
+                            editor::open(hwnd);
+                        }
+                        if !ok || recovering || shell_restarted {
+                            emit(Event::Tray(ok));
+                        }
+                    }
+                    continue;
+                }
+                tray::OPEN if msg.hwnd == icon.hwnd() => Choice::Open,
                 tray::EXIT => Choice::Quit,
+                SET_LANGUAGE => Choice::Language(msg.wParam),
                 SET_MODE if msg.wParam < Mode::ALL.len() => Choice::Mode(Mode::ALL[msg.wParam]),
                 SET_OUTPUT if msg.wParam < 2 && (0..2).contains(&msg.lParam) => {
                     Choice::After(msg.wParam, Output::ALL[msg.lParam as usize])
@@ -247,15 +356,12 @@ pub fn start(
                         mods: msg.lParam as u32 >> 8,
                     },
                 ),
-                WM_HOTKEY => match bindings
-                    .0
-                    .iter()
-                    .position(|id| *id == Some(msg.wParam as i32))
-                {
-                    Some(0) => Choice::Capture,
-                    Some(1) => Choice::Read,
-                    _ => continue,
-                },
+                WM_HOTKEY => {
+                    let Some(choice) = bindings.hotkey(msg.wParam) else {
+                        continue;
+                    };
+                    choice
+                }
                 tray::CAPTURE => Choice::Capture,
                 tray::OCR => Choice::Read,
                 REQUEST if msg.wParam == Action::SetArea as usize => Choice::SetArea,
@@ -286,7 +392,7 @@ pub fn start(
                     }
                     continue;
                 }
-                Choice::Mode(_) | Choice::After(..) | Choice::Bind(..) => {
+                Choice::Language(_) | Choice::Mode(_) | Choice::After(..) | Choice::Bind(..) => {
                     match apply_setting(choice, &mut prefs, &mut bindings) {
                         Ok(()) => save(prefs, bindings.active(), &mut summary),
                         Err(e) => fail(e, &mut summary),
@@ -297,35 +403,30 @@ pub fn start(
                 Choice::Read => Action::Read,
                 Choice::SetArea => Action::SetArea,
             };
+            icon.reset_click();
             if IsWindowEnabled(hwnd) == 0 {
                 continue;
             }
-            let visible = IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0;
-            let background = editor::parked(hwnd) || !visible;
-            if visible {
-                ShowWindowAsync(hwnd, SW_HIDE);
-                for _ in 0..40 {
-                    if IsWindowVisible(hwnd) == 0 {
-                        break;
+            let visible = editor::foreground_ui(hwnd);
+            let cloak = if visible {
+                match CaptureCloak::begin(hwnd) {
+                    Ok(guard) => Some(guard),
+                    Err(e) => {
+                        report(e, &mut summary);
+                        continue;
                     }
-                    thread::sleep(Duration::from_millis(8));
                 }
-            }
+            } else {
+                None
+            };
             if visible || from_tray || matches!(msg.message, tray::OCR | tray::CAPTURE) {
                 thread::sleep(Duration::from_millis(100));
                 DwmFlush();
             }
-            let result = if visible && IsWindowVisible(hwnd) != 0 {
-                Err("Could not hide SnapInk. Try again.".into())
-            } else {
-                take(prefs, action)
-            };
-            // Restore only a previously visible editor. A tray setting, cancel,
-            // error or direct copy must never activate a hidden editor.
-            let background = background || editor::parked(hwnd);
-            if !background {
-                ShowWindowAsync(hwnd, SW_SHOWNA);
-            }
+            let result = take_frame(prefs, action);
+            drop(cloak);
+            icon.reset_click();
+            let background = !visible || editor::parked_or_minimized(hwnd);
             match result {
                 Ok(Some((image, area))) => {
                     if let Some(area) = area {
@@ -335,15 +436,8 @@ pub fn start(
                     }
                     if let Some(image) = image {
                         let read = matches!(action, Action::Read);
-                        match finish_capture(
-                            &recent,
-                            image,
-                            read,
-                            prefs,
-                            background,
-                            emit,
-                            output::copy,
-                        ) {
+                        match finish_capture(&recent, image, read, prefs, background, emit, &write)
+                        {
                             Ok(Delivery::Preview(image, read)) => {
                                 summary.clear();
                                 emit(Event::Image(image, read));
@@ -352,12 +446,13 @@ pub fn start(
                                 summary = message.to_owned();
                                 emit(Event::Copied(message));
                             }
-                            Err(e) => fail(e, &mut summary),
+                            Err(e) => report(e, &mut summary),
                         }
                     }
                 }
-                Ok(None) => ctx.request_repaint(),
-                Err(e) => fail(e, &mut summary),
+                Ok(None) if !background => ctx.request_repaint(),
+                Ok(None) => {}
+                Err(e) => report(e, &mut summary),
             }
         }
     });
@@ -382,11 +477,18 @@ fn finish_capture(
     } else {
         prefs.output
     };
-    output::deliver(image, read, outputs, write)
+    output::deliver_with(image, read, outputs, write, |img| {
+        crate::ocr::recognize_in(img, prefs.language)
+    })
 }
 
 fn apply_setting(choice: Choice, prefs: &mut Prefs, bindings: &mut Bindings) -> Result<(), String> {
     match choice {
+        Choice::Language(id) => {
+            // The list can change between opening a menu and handling its selection.
+            prefs.language = crate::ocr::language_by_id(id)
+                .ok_or("OCR language unavailable. Refresh and choose another language.")?
+        }
         Choice::Mode(mode) => prefs.mode = mode,
         Choice::After(index, output) if index < 2 => prefs.output[index] = output,
         Choice::Bind(i, key) if i < 2 => bindings.set(i, &mut prefs.shortcuts, key)?,
@@ -421,7 +523,7 @@ fn desktop(area: Area) -> Result<Surface, String> {
     screen.bytes(); // flush GDI before reading the DIB
     Ok(screen)
 }
-type Shot = (Option<RgbaImage>, Option<Area>);
+pub(crate) type Shot = (Option<RgbaImage>, Option<Area>);
 fn take(prefs: Prefs, action: Action) -> Result<Option<Shot>, String> {
     let bounds = unsafe {
         Area {
@@ -601,6 +703,13 @@ fn select(
             return Err("Cannot open selection overlay.".into());
         }
         // Opt out of the Shell's full-screen detection before the first show.
+        let disable = 1i32;
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+            (&raw const disable).cast(),
+            4,
+        );
         // Otherwise Windows can briefly enable Do Not Disturb during selection.
         let non_rude = w!("NonRudeHWND");
         if SetPropW(window, non_rude, 1usize as HANDLE) == 0 {
@@ -609,10 +718,14 @@ fn select(
         }
         #[cfg(test)]
         assert_eq!(GetPropW(window, non_rude) as usize, 1);
-        ShowWindow(window, SW_SHOW);
-        SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
-        SetForegroundWindow(window);
-        SetFocus(window);
+        // Synthetic selections exercise the message loop without stealing focus.
+        #[cfg(not(test))]
+        {
+            ShowWindow(window, SW_SHOW);
+            SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
+            SetForegroundWindow(window);
+            SetFocus(window);
+        }
         SetTimer(window, 1, 250, None);
         #[cfg(test)]
         {
@@ -741,6 +854,7 @@ fn select(
                         }
                         if msg.message == WM_LBUTTONDOWN {
                             start = Some(current);
+                            #[cfg(not(test))]
                             SetCapture(window);
                         }
                         if msg.message == WM_LBUTTONUP
@@ -1121,4 +1235,285 @@ fn tray_ocr_copies_text_and_keeps_image_even_with_preview_selected() {
     assert_eq!(busy.unwrap_err(), "busy");
     assert_eq!(recent.len(), 2);
     assert_eq!(*recent.snapshot()[0].image, image);
+}
+#[test]
+fn language_commands_resolve_stable_ids_and_reject_unknown_ids() {
+    let mut prefs = Prefs::default();
+    let mut bindings = Bindings([None; 2], null_mut());
+    let languages = crate::ocr::languages();
+    for (tag, _) in languages.iter().rev() {
+        let id = crate::ocr::language_id(*tag);
+        apply_setting(Choice::Language(id), &mut prefs, &mut bindings).unwrap();
+        assert_eq!(prefs.language, *tag);
+    }
+    let unknown = (0..=languages.len())
+        .find(|id| crate::ocr::language_by_id(*id).is_none())
+        .unwrap();
+    let saved = prefs;
+    assert!(apply_setting(Choice::Language(unknown), &mut prefs, &mut bindings).is_err());
+    assert_eq!(saved, prefs);
+}
+
+#[test]
+fn rebound_ocr_hotkey_keeps_plain_text_in_every_mode() {
+    let mut prefs = Prefs {
+        output: [Output::Preview; 2],
+        ..Default::default()
+    };
+    let mut bindings = Bindings([None; 2], null_mut());
+    let key = prefs.shortcuts[1];
+    bindings
+        .change(1, &mut prefs.shortcuts, key, |_| true, |_| panic!())
+        .unwrap();
+    let key = prefs.shortcuts[0];
+    bindings
+        .change(0, &mut prefs.shortcuts, key, |_| true, |_| panic!())
+        .unwrap();
+    assert_eq!(bindings.hotkey(2), Some(Choice::Capture));
+    assert_eq!(bindings.hotkey(3), None);
+    let choice = bindings.hotkey(1).unwrap();
+    bindings.0 = [None; 2];
+    assert_eq!(choice, Choice::Read);
+    let tag = crate::ocr::Tag::from("zh-Hans-local".to_owned());
+    apply_setting(
+        Choice::Language(crate::ocr::language_id(tag)),
+        &mut prefs,
+        &mut bindings,
+    )
+    .unwrap();
+    assert_eq!(prefs.language, tag);
+    let recent = Recent::default();
+    for mode in Mode::ALL {
+        prefs.mode = mode;
+        let img = crate::native::text_card("4827", 48).unwrap();
+        let result = finish_capture(
+            &recent,
+            img,
+            choice == Choice::Read,
+            prefs,
+            true,
+            |_| {},
+            |content| {
+                let output::Content::Text(text) = content else {
+                    panic!()
+                };
+                assert!(text.contains("4827"));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(matches!(result, Delivery::Copied("Text copied")));
+    }
+    let shots = recent.snapshot();
+    assert_eq!(shots.len(), Mode::ALL.len());
+    for (shot, mode) in shots.iter().zip(Mode::ALL.into_iter().rev()) {
+        assert!(shot.ocr);
+        assert_eq!(shot.mode, mode);
+    }
+}
+
+#[test]
+fn failed_background_ocr_keeps_the_original_without_waking_the_editor() {
+    let recent = Recent::default();
+    let blank = RgbaImage::from_pixel(320, 100, image::Rgba([255; 4]));
+    let result = finish_capture(
+        &recent,
+        blank.clone(),
+        true,
+        Prefs {
+            output: [Output::Preview; 2],
+            ..Default::default()
+        },
+        true,
+        |event| {
+            assert!(matches!(
+                event,
+                Event::Recent {
+                    background: true,
+                    ..
+                }
+            ));
+            assert!(!wakes_ui(&event, false));
+        },
+        |_| panic!("empty OCR must leave the clipboard alone"),
+    );
+    let failure = Event::Error(result.unwrap_err());
+    assert!(!wakes_ui(&failure, false));
+    assert!(wakes_ui(&failure, true));
+    assert!(!wakes_ui(&Event::Copied("Text copied"), false));
+    assert!(!wakes_ui(&Event::Copied("Image copied"), false));
+    assert!(wakes_ui(&Event::Quit, false));
+    let shots = recent.snapshot();
+    assert_eq!(shots.len(), 1);
+    assert!(shots[0].ocr);
+    assert_eq!(*shots[0].image, blank);
+}
+
+#[test]
+fn temporary_shell_failure_does_not_request_editor_restore() {
+    let mut recovery = TrayRecovery::default();
+    assert_eq!(recovery.check(false, false), None);
+    assert_ne!(recovery.timer, 0);
+    assert_eq!(recovery.check(false, true), None);
+    assert_eq!(recovery.check(true, true), Some(true));
+    assert_eq!(recovery.timer, 0);
+    assert_eq!(recovery.check(false, false), None);
+    for _ in 1..10 {
+        assert_eq!(recovery.check(false, true), None);
+    }
+    assert_eq!(recovery.check(false, true), Some(false));
+    assert_eq!(recovery.timer, 0);
+}
+
+// Exercise the actual worker and Windows message queue with synthetic frames.
+// No global shortcuts are registered, desktop pixels read or clipboard changed.
+#[test]
+fn parked_ocr_hotkey_message_loop() {
+    check_parked_ocr(Default::default(), "\u{4e2d}\u{6587}\u{6d4b}\u{8bd5}");
+}
+
+#[test]
+fn auto_ocr_quiet_tray() {
+    for tag in ["en-US", ""] {
+        check_parked_ocr(crate::ocr::Tag::from(tag.to_owned()), "Test capture 4827");
+    }
+}
+
+#[test]
+fn temporary_capture_exclusion_preserves_taskbar_flags() {
+    unsafe {
+        let hwnd = CreateWindowExW(
+            WS_EX_APPWINDOW,
+            w!("STATIC"),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        );
+        assert!(!hwnd.is_null());
+        let read = || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let old = read();
+        let cloak = CaptureCloak::begin(hwnd).unwrap();
+        assert_eq!(read(), old);
+        drop(cloak);
+        assert_eq!(read(), old);
+        assert_eq!(IsWindowVisible(hwnd), 0);
+        DestroyWindow(hwnd);
+    }
+}
+#[cfg(test)]
+pub(crate) fn check_parked_ocr(language: crate::ocr::Tag, sample: &'static str) {
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_APPWINDOW,
+            w!("STATIC"),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    };
+    assert!(!hwnd.is_null());
+    editor::install(hwnd as isize, true);
+    let check_style = || {
+        assert_eq!(
+            unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32
+                & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW),
+            WS_EX_TOOLWINDOW
+        )
+    };
+    check_style();
+    unsafe {
+        SetWindowLongW(hwnd, GWL_EXSTYLE, WS_EX_APPWINDOW as i32);
+    }
+    check_style();
+    let recent = Recent::default();
+    let (send, recv) = mpsc::channel();
+    let prefs = Prefs {
+        language,
+        output: [Output::Preview; 2],
+        ..Default::default()
+    };
+    let (events, worker) = start_with(
+        hwnd as isize,
+        Context::default(),
+        prefs,
+        recent.clone(),
+        move |_, action| {
+            assert!(matches!(action, Action::Read));
+            Ok(Some((Some(crate::native::text_card(sample, 32)?), None)))
+        },
+        move |content| {
+            let output::Content::Text(t) = content else {
+                panic!()
+            };
+            send.send(t).unwrap();
+            Ok(())
+        },
+    );
+    let timeout = Duration::from_secs(15);
+    let Event::Ready(tid, [true, true], true) = events.recv_timeout(timeout).unwrap() else {
+        panic!()
+    };
+    for i in 1..=4 {
+        assert!(post(tid, WM_HOTKEY, 2, (0x35 << 16) | 6));
+        assert!(
+            matches!(events.recv_timeout(timeout).unwrap(),Event::Recent{background:true,id} if id==i)
+        );
+        let deadline = std::time::Instant::now() + timeout;
+        let pasted = loop {
+            unsafe extern "system" fn check_window(w: HWND, arg: LPARAM) -> i32 {
+                unsafe {
+                    let mut pid = 0;
+                    GetWindowThreadProcessId(w, &mut pid);
+                    if pid == std::process::id()
+                        && IsWindowVisible(w) != 0
+                        && GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
+                        && GetWindow(w, GW_OWNER).is_null()
+                    {
+                        let mut name = [0u16; 128];
+                        let len = GetClassNameW(w, name.as_mut_ptr(), 128);
+                        *(arg as *mut String) = String::from_utf16_lossy(&name[..len as usize]);
+                        return 0;
+                    }
+                }
+                1
+            }
+            let mut window = String::new();
+            check_style();
+            unsafe {
+                EnumWindows(Some(check_window), (&raw mut window) as isize);
+            }
+            assert!(window.is_empty(), "Taskbar candidate: {window}");
+            if let Ok(text) = recv.recv_timeout(Duration::from_millis(5)) {
+                break text;
+            }
+            assert!(std::time::Instant::now() < deadline, "OCR timed out");
+        };
+        assert_eq!(pasted, sample);
+        assert!(matches!(
+            events.recv_timeout(timeout).unwrap(),
+            Event::Copied("Text copied")
+        ));
+        assert!(editor::parked(hwnd));
+        assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0);
+        assert_eq!(recent.len(), i as usize);
+    }
+    stop(tid);
+    worker.join().unwrap();
+    unsafe {
+        DestroyWindow(hwnd);
+    }
 }

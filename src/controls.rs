@@ -161,6 +161,25 @@ impl App {
         ui.add_space(6.);
         ui.separator();
         ui.add_space(6.);
+        #[cfg(windows)]
+        {
+            ComboBox::new("ocr-language-picker", "OCR language")
+                .width(285.)
+                .selected_text(self.prefs.language.label())
+                .show_ui(ui, |ui| {
+                    for (tag, name) in ocr::languages().iter() {
+                        if ui
+                            .selectable_label(self.prefs.language == *tag, name)
+                            .clicked()
+                            && !capture::language(self.worker, ocr::language_id(*tag))
+                        {
+                            self.feedback = "OCR settings unavailable.".into();
+                        }
+                    }
+                });
+            ui.weak("Auto uses Windows OCR and built-in Chinese recognition.");
+            ui.separator();
+        }
         ui.strong("Global shortcuts");
         ui.weak("Both shortcuts use the selected mode, even in the background.");
         ui.add_space(5.);
@@ -262,5 +281,37 @@ impl App {
             self.exit = true;
             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
         }
+    }
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn ocr_controls_fit_the_minimum_settings_window() {
+    let ctx = Context::default();
+    install(&ctx);
+    let (_, events) = mpsc::channel();
+    let mut app = App::with_events(0, Prefs::default(), recent::Recent::default(), events);
+    app.settings_open = true;
+    let mut frame = || {
+        ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(790., 490.))),
+                ..Default::default()
+            },
+            |ui| app.preferences(ui.ctx()),
+        )
+    };
+    let _ = frame();
+    let output = frame();
+    {
+        let label = "OCR language";
+        assert!(
+            output.shapes.iter().any(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == label =>
+                    s.clip_rect.contains(t.visual_bounding_rect().center()),
+                _ => false,
+            }),
+            "Control outside visible settings area: {label}"
+        );
     }
 }

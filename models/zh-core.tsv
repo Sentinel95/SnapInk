@@ -1,0 +1,377 @@
+我	I
+你	you
+您	you
+他	he
+她	she
+它	it
+我们	we
+咱们	we
+你们	you
+他们	they
+她们	they
+它们	they
+这	this
+这个	this
+这里	here
+这些	these
+这边	here
+那	that
+那个	that
+那里	there
+那些	those
+那边	there
+哪里	where
+哪儿	where
+哪个	which
+谁	who
+什么	what
+什么时候	when
+怎么	how
+怎么样	how
+为什么	why
+多少	how much
+多少钱	how much
+几点	what time
+几个	how many
+多久	how long
+多远	how far
+是	be
+有	have
+在	at
+没有	not have
+没	not
+不	not
+还没	not yet
+还没有	not yet
+不想	do not want to
+不用	no need to
+不要	do not
+别	don't
+不能	cannot
+不可以	cannot
+不会	cannot
+无法	unable to
+不能够	cannot
+还要	also need
+能	can
+能够	can
+可否	could
+能不能	can
+能否	can
+可以吗	is that OK?
+会	will
+应该	should
+必须	must
+需要	need
+想	want
+想要	want
+要	want
+喜欢	like
+爱	love
+讨厌	dislike
+知道	know
+明白	understand
+懂	understand
+理解	understand
+认识	know
+希望	hope
+相信	believe
+觉得	think
+感觉	feel
+认为	think
+记得	remember
+忘记	forget
+请	please
+请问	excuse me
+麻烦你	please
+麻烦您	please
+请你	please
+请您	please
+帮	help
+帮忙	help
+帮我	help me
+帮你	help you
+帮助	help
+可以帮我	can you help me
+能帮我	can you help me
+请帮我	please help me
+谢谢你	thank you
+谢谢您	thank you
+非常感谢	thank you very much
+不客气	you're welcome
+打扰了	sorry to bother you
+祝你	wish you
+祝您	wish you
+祝你好运	good luck
+欢迎来到	welcome to
+欢迎使用	welcome to
+见到你很高兴	nice to meet you
+很高兴认识你	nice to meet you
+请稍等	please wait
+请稍候	please wait
+等一下	wait a moment
+等一会儿	wait a moment
+请等一下	please wait a moment
+等我	wait for me
+没问题	no problem
+不知道	don't know
+看不懂	can't understand
+听不懂	can't understand
+没听懂	didn't understand
+看不到	can't see
+找不到	can't find
+打不开	can't open
+收不到	can't receive
+不需要	don't need
+不支持	unsupported
+不允许	not allowed
+看	see
+看到	see
+看见	see
+看一下	take a look
+看看	take a look
+听	listen
+听到	hear
+说	say
+告诉	tell
+告诉我	tell me
+请告诉我	please tell me
+读	read
+写	write
+跟	with
+和	and
+或者	or
+还是	or
+如果	if
+但是	but
+因为	because
+所以	so
+虽然	although
+然后	then
+的时候	when
+已经	already
+正在	currently
+还	still
+再	again
+又	again
+也	also
+都	all
+只	only
+很	very
+太	too
+非常	very
+真的	really
+真	really
+更	more
+最	most
+有点	a little
+快	quickly
+慢	slowly
+马上	right away
+立刻	immediately
+现在	now
+刚才	just now
+刚刚	just now
+以后	later
+以前	before
+最近	recently
+每天	every day
+昨天	yesterday
+今晚	tonight
+明早	tomorrow morning
+明天早上	tomorrow morning
+明天下午	tomorrow afternoon
+明天晚上	tomorrow evening
+今天早上	this morning
+今天下午	this afternoon
+今天晚上	tonight
+这个星期	this week
+下周	next week
+周末	this weekend
+小时	hours
+分钟	minutes
+秒	seconds
+点	o'clock
+半	half
+一	one
+两	two
+二	two
+三	three
+四	four
+五	five
+六	six
+七	seven
+八	eight
+九	nine
+十	ten
+几	a few
+一个	a
+一些	some
+次	times
+个	items
+条	items
+件	items
+的	of
+了	done
+吗	?
+呢	?
+吧	please
+啊	ah
+呀	ah
+好	good
+好吃	delicious
+漂亮	beautiful
+美丽	beautiful
+有趣	interesting
+开心	happy
+高兴	happy
+快乐	happy
+难过	sad
+累	tired
+饿	hungry
+忙	busy
+有空	free
+有时间	have time
+没时间	don't have time
+冷	cold
+热	hot
+大	big
+小	small
+新	new
+家	home
+公司	the office
+办公室	the office
+学校	school
+医院	the hospital
+车站	the station
+机场	the airport
+酒店	the hotel
+餐厅	the restaurant
+商场	the mall
+超市	the supermarket
+朋友	friend
+同学	classmate
+同事	colleague
+老师	teacher
+学生	student
+孩子	child
+妈妈	mom
+爸爸	dad
+钱	money
+东西	things
+问题	problem
+名字	name
+天气	weather
+水	water
+茶	tea
+咖啡	coffee
+牛奶	milk
+苹果	apple
+水果	fruit
+早餐	breakfast
+午饭	lunch
+晚饭	dinner
+工作	work
+开会	attend a meeting
+学习	study
+上班	go to work
+下班	get off work
+到家	get home
+回家	go home
+起床	get up
+睡觉	sleep
+休息	rest
+见面	meet
+打电话	call
+联系	contact
+联系我	contact me
+给我	give me
+给你	give you
+给	to
+发	send
+发送给	send to
+发给	send to
+发给我	send me
+发给你	send you
+给我发	send me
+收到	receive
+回复我	reply to me
+等	wait
+一起	together
+找	find
+找到	find
+做	do
+玩	play
+买	buy
+卖	sell
+来	come
+去	go
+回	return
+到	to
+从	from
+离开	leave
+走	go
+带	bring
+拿	take
+吃	eat
+喝	drink
+吃饭	eat
+吃早餐	have breakfast
+吃午饭	have lunch
+吃晚饭	have dinner
+喝水	drink water
+喝咖啡	drink coffee
+看电影	watch a movie
+电影	movie
+玩游戏	play games
+说中文	speak Chinese
+说英语	speak English
+说英文	speak English
+翻译成	translate into
+手机	phone
+电脑	computer
+银行	bank
+错误代码	error code
+请注意	please note
+请检查	please check
+请确认	please confirm
+请输入	please enter
+请打开	please open
+请关闭	please close
+请点击	please tap
+请联系	please contact
+请使用	please use
+请勿	do not
+注意安全	stay safe
+我希望	I hope
+我觉得	I think
+我很喜欢	I really like
+我不喜欢	I don't like
+我不同意	I disagree
+我找不到	I can't find
+我看不到	I can't see
+我看不懂	I can't understand
+我听不懂	I can't understand
+我听不懂中文	I don't understand spoken Chinese
+我不会说中文	I don't speak Chinese
+我不明白	I don't understand
+我很忙	I'm busy
+我很好	I'm fine
+我饿了	I'm hungry
+这是什么	what is this?
+这是什么意思	what does this mean?
+什么意思	what does it mean?
+现在几点	what time is it?
+现在几点了	what time is it?
+怎么回事	what's going on?
+有问题吗	is there a problem?
+你还好吗	are you OK?
+你吃饭了吗	have you eaten?
+你有空吗	are you free?
+你有时间吗	do you have time?
+今天过得怎么样	how was your day?
+明天见	see you tomorrow
+好久不见	long time no see
+新年快乐	happy new year
+生日快乐	happy birthday
+祝你今天愉快	have a great day

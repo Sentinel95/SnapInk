@@ -1,6 +1,6 @@
 [package]
 name = "snapink"
-version = "0.6.2"
+version = "0.9.3"
 edition = "2024"
 
 [[bin]]
@@ -16,8 +16,9 @@ image = { version = "0.25.10", default-features = false, features = ["png","jpeg
 raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Media_Ocr","Graphics_Imaging","Globalization","Storage_Streams","Security_Cryptography","Win32_UI_Shell","Win32_System_Com"] }
-windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell","Win32_System_Registry","Win32_Foundation","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_System_LibraryLoader","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging","Win32_UI_Controls_Dialogs"] }
+clipboard-win = "5.5.1"
+windows = { version = "0.62.2", features = ["AI_MachineLearning","Media_Ocr","Graphics_Imaging","Globalization","Storage_Streams","Security_Cryptography","Win32_UI_Shell","Win32_System_Com"] }
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell","Win32_Security_Cryptography","Win32_System_Registry","Win32_Foundation","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_System_LibraryLoader","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging","Win32_UI_Controls_Dialogs"] }
 
 [profile.release]
 strip = true

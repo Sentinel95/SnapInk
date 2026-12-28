@@ -150,6 +150,8 @@ impl Shortcut {
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    #[cfg(windows)]
+    pub language: crate::ocr::Tag,
     pub mode: Mode,
     pub fixed: Option<Area>,
     pub shortcuts: [Shortcut; 2],
@@ -159,6 +161,8 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            #[cfg(windows)]
+            language: Default::default(),
             mode: Mode::Free,
             fixed: None,
             output: [Output::Preview, Output::Clipboard],
@@ -167,7 +171,7 @@ impl Default for Prefs {
     }
 }
 impl Prefs {
-    fn path() -> io::Result<PathBuf> {
+    pub(crate) fn data_dir() -> io::Result<PathBuf> {
         #[cfg(target_os = "macos")]
         let root = PathBuf::from(
             env::var_os("HOME").ok_or(io::Error::other("Home directory unavailable"))?,
@@ -176,7 +180,10 @@ impl Prefs {
         #[cfg(windows)]
         let root =
             env::var_os("LOCALAPPDATA").ok_or(io::Error::other("Local app data unavailable"))?;
-        Ok(PathBuf::from(root).join("SnapInk").join("settings.json"))
+        Ok(PathBuf::from(root).join("SnapInk"))
+    }
+    fn path() -> io::Result<PathBuf> {
+        Ok(Self::data_dir()?.join("settings.json"))
     }
     pub fn load() -> Self {
         Self::path()

@@ -60,6 +60,10 @@ impl Popup {
 }
 thread_local! {
     static POPUP: Cell<Option<Popup>> = const {Cell::new(None)};
+    // Shell callbacks can be sent directly or posted to the worker's queue.
+    // A release by itself (e.g. the end of a selection drag) isn't an Open.
+    static PRESSED: Cell<Option<(HWND, Instant)>> = const {Cell::new(None)};
+    static OPEN_PENDING: Cell<Option<HWND>> = const {Cell::new(None)};
 }
 
 fn over_popup(owner: HWND, point: POINT) -> bool {
@@ -113,12 +117,30 @@ pub fn restore_existing(quiet: bool) -> bool {
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if msg == ICON {
-            if matches!(l as u32, WM_LBUTTONUP | WM_RBUTTONUP) {
-                if POPUP.get().is_some() {
+            let button = l as u32;
+            if POPUP.get().is_some() {
+                PRESSED.set(None);
+                if matches!(button, WM_LBUTTONUP | WM_RBUTTONUP) {
                     EndMenu();
-                } else {
+                }
+                return 0;
+            }
+            match button {
+                WM_LBUTTONDOWN => PRESSED.set(Some((hwnd, Instant::now()))),
+                WM_LBUTTONUP => {
+                    if PRESSED.take().is_some_and(|(owner, start)| {
+                        owner == hwnd && start.elapsed() < Duration::from_secs(5)
+                    }) && PostMessageW(hwnd, CLICK, w, l) != 0
+                    {
+                        OPEN_PENDING.set(Some(hwnd));
+                    }
+                }
+                WM_RBUTTONDOWN => PRESSED.set(None),
+                WM_RBUTTONUP => {
+                    PRESSED.set(None);
                     PostMessageW(hwnd, CLICK, w, l);
                 }
+                _ => {}
             }
             return 0;
         }
@@ -168,6 +190,13 @@ pub struct Tray {
     data: NOTIFYICONDATAW,
 }
 impl Tray {
+    pub fn reset_click(&self) {
+        PRESSED.set(None);
+        OPEN_PENDING.set(None);
+    }
+    pub fn take_open_click(&self) -> bool {
+        OPEN_PENDING.take() == Some(self.hwnd())
+    }
     pub fn hwnd(&self) -> HWND {
         self.data.hWnd
     }
@@ -314,8 +343,10 @@ impl Tray {
         }
     }
 }
+
 impl Drop for Tray {
     fn drop(&mut self) {
+        self.reset_click();
         unsafe {
             Shell_NotifyIconW(NIM_DELETE, &self.data);
             DestroyWindow(self.data.hWnd);
@@ -330,6 +361,7 @@ pub enum Choice {
     Read,
     Quit,
     SetArea,
+    Language(usize),
     Mode(Mode),
     After(usize, Output),
     Bind(usize, Shortcut),
@@ -404,6 +436,9 @@ impl Menu {
             if active[index] {
                 title.push_str(&format!("\t{}", p.shortcuts[index].label()))
             }
+            if !active[index] {
+                title.push_str("\tShortcut unavailable");
+            }
             menu.item(root, &title, action, 0);
         }
         separator(root);
@@ -423,6 +458,15 @@ impl Menu {
             }
         }
         separator(options);
+        let langs = submenu(options, "OCR language", false)?;
+        for (tag, name) in crate::ocr::languages().iter() {
+            menu.item(
+                langs,
+                &name.replace('&', "&&"),
+                Choice::Language(crate::ocr::language_id(*tag)),
+                check(*tag == p.language),
+            );
+        }
         let modes = submenu(options, "Capture mode", false)?;
         for mode in Mode::ALL {
             menu.item(
@@ -626,6 +670,21 @@ mod tests {
             assert_eq!(menu.chosen(0), None);
             assert_eq!(item(&menu, menu.root, 0).0, Choice::Open);
             let options = child(menu.root, 5);
+            let languages = crate::ocr::languages();
+            let language_menu = child(options, 3);
+            for (i, (tag, _)) in languages.iter().enumerate() {
+                assert_eq!(
+                    item(&menu, language_menu, i as i32),
+                    (
+                        Choice::Language(crate::ocr::language_id(*tag)),
+                        prefs.language == *tag
+                    )
+                );
+            }
+            assert_eq!(
+                unsafe { GetMenuItemCount(language_menu) },
+                languages.len() as i32
+            );
             for i in 0..2 {
                 let branch = child(options, i);
                 for (j, out) in Output::ALL.into_iter().enumerate() {
@@ -637,7 +696,7 @@ mod tests {
                         )
                     );
                 }
-                let mods = child(options, 6 + i);
+                let mods = child(options, 7 + i);
                 assert_eq!(
                     unsafe { GetMenuItemCount(mods) },
                     settings::MODS.len() as i32
@@ -650,19 +709,51 @@ mod tests {
                 );
             }
             assert_eq!(
-                item(&menu, options, 9),
+                item(&menu, options, 10),
                 (Choice::Startup(!startup), startup)
             );
-            assert_eq!(item(&menu, options, 4).0, Choice::SetArea);
+            assert_eq!(item(&menu, options, 5).0, Choice::SetArea);
             assert_ne!(
-                unsafe { GetMenuState(options, 10, MF_BYPOSITION) } & MF_GRAYED,
+                unsafe { GetMenuState(options, 11, MF_BYPOSITION) } & MF_GRAYED,
                 0
             );
             assert_eq!(
-                item(&menu, child(options, 3), 0),
+                item(&menu, child(options, 4), 0),
                 (Choice::Mode(Mode::Free), true)
             );
             prefs.output.reverse();
         }
+    }
+}
+
+#[test]
+fn stray_release_cannot_open_parked_editor() {
+    let icon = Tray::new();
+    let hwnd = icon.hwnd();
+    let mut msg = MSG::default();
+    unsafe {
+        SendMessageW(hwnd, ICON, 0, WM_LBUTTONUP as isize);
+        assert_eq!(PeekMessageW(&mut msg, hwnd, CLICK, CLICK, PM_REMOVE), 0);
+        SendMessageW(hwnd, ICON, 0, WM_LBUTTONDOWN as isize);
+        SendMessageW(hwnd, ICON, 0, WM_LBUTTONUP as isize);
+        assert_ne!(PeekMessageW(&mut msg, hwnd, CLICK, CLICK, PM_REMOVE), 0);
+        assert!(icon.take_open_click());
+        assert!(!icon.take_open_click());
+        // A queued down before a shortcut and an up after selection must
+        // never be interpreted as one intentional click.
+        for button in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
+            assert_ne!(PostMessageW(hwnd, ICON, 0, button as isize), 0);
+            assert_ne!(PeekMessageW(&mut msg, hwnd, ICON, ICON, PM_REMOVE), 0);
+            DispatchMessageW(&msg);
+            if button == WM_LBUTTONDOWN {
+                icon.reset_click();
+            }
+        }
+        assert_eq!(PeekMessageW(&mut msg, hwnd, CLICK, CLICK, PM_REMOVE), 0);
+        SendMessageW(hwnd, ICON, 0, WM_LBUTTONDOWN as isize);
+        SendMessageW(hwnd, ICON, 0, WM_LBUTTONUP as isize);
+        icon.reset_click();
+        assert_ne!(PeekMessageW(&mut msg, hwnd, CLICK, CLICK, PM_REMOVE), 0);
+        assert!(!icon.take_open_click());
     }
 }
