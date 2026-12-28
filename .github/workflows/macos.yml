@@ -2,8 +2,8 @@ name: SnapInk on Apple silicon
 on:
   workflow_dispatch:
   push:
-    branches: [macos/apple-silicon]
-    paths: ['src/**', 'macos/**', 'Cargo.*', 'build.rs', 'Build SnapInk.command', 'assets/**']
+    branches: [macos/xcode-27]
+    paths: ['.github/workflows/macos.yml', 'models/**', 'setup/translator/**', 'src/**', 'macos/**', 'Cargo.*', 'build.rs', 'Build SnapInk.command', 'assets/**']
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
