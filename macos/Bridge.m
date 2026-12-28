@@ -93,7 +93,7 @@ uint8_t *si_text(const char *value,int size,unsigned wrap,unsigned *w,unsigned *
         uint8_t *mask = calloc((size_t)*w,*h);
         if (!mask) return NULL;
         CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-        CGContextRef ctx = CGBitmapContextCreate(mask,*w,*h,8,*w,gray,kCGImageAlphaNone);
+        CGContextRef ctx = CGBitmapContextCreate(mask,*w,*h,8,*w,gray,(CGBitmapInfo)kCGImageAlphaNone);
         CGColorSpaceRelease(gray);
         if (!ctx) { free(mask); return NULL; }
         [NSGraphicsContext saveGraphicsState];
@@ -154,7 +154,28 @@ char *si_ocr(const uint8_t *rgba,unsigned w,unsigned h,int language) {
         VNImageRequestHandler *reader = [[VNImageRequestHandler alloc] initWithCGImage:img options:@{}];
         CGImageRelease(img);
         NSError *error=nil;
-        if (![reader performRequests:@[request] error:&error]) return NULL;
+        if (![reader performRequests:@[request] error:&error]) {
+            // Some virtual Macs have no usable GPU or Neural Engine. Retry
+            // locally on the CPU, using the multilingual macOS 13 revision.
+            if (getenv("GITHUB_ACTIONS")) NSLog(@"Vision request failed: %@", error);
+            VNRecognizeTextRequest *cpu = [VNRecognizeTextRequest new];
+            cpu.revision = VNRecognizeTextRequestRevision3;
+            cpu.recognitionLevel = request.recognitionLevel;
+            cpu.usesLanguageCorrection = request.usesLanguageCorrection;
+            cpu.minimumTextHeight = request.minimumTextHeight;
+            cpu.automaticallyDetectsLanguage = request.automaticallyDetectsLanguage;
+            if (language) cpu.recognitionLanguages = request.recognitionLanguages;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            cpu.usesCPUOnly = YES;
+#pragma clang diagnostic pop
+            error = nil;
+            if (![reader performRequests:@[cpu] error:&error]) {
+                if (getenv("GITHUB_ACTIONS")) NSLog(@"Vision CPU retry failed: %@", error);
+                return NULL;
+            }
+            request = cpu;
+        }
         NSMutableArray *lines=[NSMutableArray array];
         for (VNRecognizedTextObservation *item in request.results) {
             NSString *line = [item topCandidates:1].firstObject.string;
@@ -404,7 +425,7 @@ static void dismissPanels(void) {
 - (void)keyDown:(NSEvent *)event {if(event.keyCode==53){dismissPanels();finish();}}
 - (void)mouseUp:(NSEvent *)event {
     // A release can arrive after Escape or after a new set of panels opens.
-    if (!busy || ![panels containsObject:self.window]) return;
+    if (!busy || ![self.window isKindOfClass:NSPanel.class] || ![panels containsObject:(NSPanel *)self.window]) return;
     [self mouseDragged:event];
     NSRect box=NSIntegralRect([self.window convertRectToScreen:self.box]);
     int x=box.origin.x,y=NSMaxY(NSScreen.screens.firstObject.frame)-NSMaxY(box);
