@@ -102,7 +102,7 @@ Select a capture and click **Translate to English**, or use its right-click menu
 
 The image keeps its original dimensions. Choose **Original** or the target language to compare, then **Copy English image** or **Copy translation** to keep the preview. **Copy image**, **Ctrl+C**, **Open in viewer** and **Edit capture** still use the original. Changing captures or leaving Dashboard discards the preview.
 
-Translation runs on the CPU in a hidden process with up to four inference threads. SnapInk sends text only through local pipes. The worker exits after each job or cancellation. Ordinary screenshots, tray captures and OCR do not start it. SnapInk never downloads a model or calls an online translation service.
+Translation runs on the CPU in a hidden process. SnapInk sends text only through local pipes. The worker exits after each job or cancellation. Ordinary screenshots, tray captures and OCR do not start it. SnapInk never downloads a model or calls an online translation service.
 
 Translation quality depends on OCR, the fonts available on your PC and the surrounding text. Small labels may be skipped. For a difficult image, open **OCR**, correct the text and translate it in the editor. Without the model, the quick English command retains the limited Chinese dictionary preview.
 
