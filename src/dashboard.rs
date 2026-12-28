@@ -4,7 +4,6 @@ use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy)]
 enum Confirm {
-    #[cfg(windows)]
     Languages(u64),
     Choose(u64),
     Clear(u64),
@@ -19,24 +18,18 @@ pub(super) struct Dashboard {
     thumbs: HashMap<u64, TextureHandle>,
     preview: Option<(u64, bool, TextureHandle)>,
     confirm: Option<Confirm>,
-    #[cfg(windows)]
     english: crate::english::Preview,
-    #[cfg(windows)]
     view_id: Option<u64>,
-    #[cfg(windows)]
     image_view: ImageView,
-    #[cfg(all(test, windows))]
+    #[cfg(test)]
     save_destination: Option<std::path::PathBuf>,
-    #[cfg(windows)]
     target: usize,
-    #[cfg(windows)]
     source: crate::ocr::Tag,
 }
 impl Dashboard {
     pub fn arrived(&mut self, id: u64, show: bool) {
         // A prompt for a different selection must never authorize this one.
         self.confirm = None;
-        #[cfg(windows)]
         {
             self.view_id = None;
             self.english = Default::default();
@@ -49,7 +42,6 @@ impl Dashboard {
     pub fn close(&mut self) {
         self.shown = false;
         self.confirm = None;
-        #[cfg(windows)]
         {
             self.view_id = None;
             self.english = Default::default();
@@ -86,20 +78,17 @@ fn texture(ctx: &Context, shot: &Capture, limit: u32) -> TextureHandle {
         TextureOptions::LINEAR,
     )
 }
-#[cfg(windows)]
 struct ImageView {
     zoom: f32,
     pan: Vec2,
 }
 
-#[cfg(windows)]
 impl Default for ImageView {
     fn default() -> Self {
         Self { zoom: 1., pan: Vec2::ZERO }
     }
 }
 
-#[cfg(windows)]
 impl ImageView {
     fn zoom_by(&mut self, factor: f32, anchor: Vec2) {
         let next = (self.zoom * factor).clamp(1., 16.);
@@ -177,7 +166,6 @@ fn paint_image(ui: &Ui, tex: &TextureHandle, area: Rect) {
         .rect_stroke(rect, 0, Stroke::new(1., edge(ui)), StrokeKind::Outside);
 }
 
-#[cfg(windows)]
 fn translate_button(ui: &mut Ui) -> Response {
     // Draw the language mark as strokes so it also works without a CJK UI font.
     let label = "Translate to English";
@@ -213,11 +201,8 @@ fn translate_button(ui: &mut Ui) -> Response {
 
 #[derive(Clone, Copy)]
 enum Command {
-    #[cfg(windows)]
     English,
-    #[cfg(windows)]
     CopyEnglish,
-    #[cfg(windows)]
     SaveImage,
     Choose,
     Open(Target),
@@ -253,7 +238,6 @@ fn capture_menu(resp: &Response, id: u64, preview: bool, editing: bool) -> Optio
             }
             item(ui, "Copy image", Command::Copy);
             item(ui, "Extract text (OCR)", Command::Read);
-            #[cfg(windows)]
             item(ui, "Translate to English", Command::English);
             ui.separator();
             item(ui, "Remove from history", Command::Remove);
@@ -298,10 +282,13 @@ impl App {
             return;
         };
         let (title, hint, button) = match action {
-            #[cfg(windows)]
             Confirm::Languages(_) => (
                 "Translate offline",
-                "Auto reads Chinese and your default Windows OCR language. For other scripts, select an installed recognizer. Translation runs on this PC.",
+                if cfg!(target_os = "macos") {
+                    "Auto uses Apple Vision. Choose a language to focus recognition. Translation runs on this Mac."
+                } else {
+                    "Auto reads Chinese and your default Windows OCR language. For other scripts, select an installed recognizer. Translation runs on this PC."
+                },
                 "Translate",
             ),
             Confirm::Choose(_) => (
@@ -326,7 +313,6 @@ impl App {
         let modal = Modal::new(Id::unique("dashboard prompt")).show(ctx, |ui| {
             ui.set_width(365.);
             ui.heading(title);
-            #[cfg(windows)]
             if matches!(action, Confirm::Languages(_)) {
                 crate::offline::pack_controls(ui, self.hwnd);
                 ui.separator();
@@ -354,7 +340,6 @@ impl App {
                     ui.add_space(8.);
                 }
             }
-            #[cfg(windows)]
             if matches!(action, Confirm::Languages(_)) && !crate::offline::installed() {
                 ui.weak(
                     "Without the pack, Translate to English uses the basic Chinese dictionary.",
@@ -396,7 +381,6 @@ impl App {
         if accept {
             self.dashboard.confirm = None;
             match action {
-                #[cfg(windows)]
                 Confirm::Languages(id) => {
                     if self.dashboard.selected == Some(id)
                         && let Some(shot) = shots.iter().find(|s| s.id == id)
@@ -552,7 +536,6 @@ impl App {
             .find(|s| Some(s.id) == dash.selected)
             .unwrap_or(first);
         let editing = self.editing_id == Some(shot.id);
-        #[cfg(windows)]
         {
             if dash.view_id != Some(shot.id) {
                 dash.view_id = Some(shot.id);
@@ -579,7 +562,6 @@ impl App {
                     shot.image.width(),
                     shot.image.height()
                 ));
-                #[cfg(windows)]
                 dash.image_view.controls(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if quiet(ui, "Remove")
@@ -590,7 +572,6 @@ impl App {
                     }
                 });
             });
-            #[cfg(windows)]
             ui.horizontal(|ui| {
                 if dash.english.busy() {
                     ui.spinner();
@@ -622,27 +603,19 @@ impl App {
                     dash.confirm = Some(Confirm::Languages(shot.id));
                 }
             });
-            #[cfg(windows)]
             let translated_visible = dash.english.image.is_some() && dash.english.showing;
 
             let (area, preview) = ui.allocate_exact_size(
                 vec2(ui.available_width(), (ui.available_height() - 60.).max(40.)),
-                #[cfg(windows)]
                 Sense::click_and_drag(),
-                #[cfg(not(windows))]
-                Sense::click(),
             );
             if let Some(action) = capture_menu(&preview, shot.id, true, editing) {
                 command = Some(action);
             }
             // Keep the small preview until the user actually zooms in.
-            #[cfg(windows)]
             let detailed = dash.image_view.zoom > 1.
                 && shot.image.width().max(shot.image.height()) > 1600;
-            #[cfg(not(windows))]
-            let detailed = false;
             if dash.preview.as_ref().map(|p| (p.0, p.1)) != Some((shot.id, detailed)) {
-                #[cfg(windows)]
                 let translated = dash
                     .english
                     .image
@@ -653,16 +626,12 @@ impl App {
                         copy.image = image.clone();
                         copy
                     });
-                #[cfg(windows)]
                 let shot = translated.as_ref().unwrap_or(shot);
                 let limit = if detailed { 4096 } else { 1600 };
                 dash.preview = Some((shot.id, detailed, texture(&ctx, shot, limit)));
             }
             let tex = &dash.preview.as_ref().unwrap().2;
-            #[cfg(windows)]
             dash.image_view.paint(ui, tex, area.shrink(10.), &preview);
-            #[cfg(not(windows))]
-            paint_image(ui, tex, area.shrink(10.));
             ui.add_space(5.);
             ui.horizontal(|ui| {
                 let compact = ui.available_width() < 560.;
@@ -696,7 +665,6 @@ impl App {
                     command = Some(Command::Open(Target::Default));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    #[cfg(windows)]
                     if primary(ui, "Save image", vec2(99., 33.))
                         .on_hover_text("Save the full image shown as a PNG")
                         .clicked()
@@ -705,7 +673,6 @@ impl App {
                     }
                     if ui.button("Copy image").on_hover_text("Copy the full image shown").clicked() {
                         command = Some(Command::Copy);
-                        #[cfg(windows)]
                         if translated_visible {
                             command = Some(Command::CopyEnglish);
                         }
@@ -717,7 +684,6 @@ impl App {
             });
         });
         match command {
-            #[cfg(windows)]
             Some(Command::English) => {
                 if dash.english.image.is_some() && dash.english.target == 0 {
                     dash.english.showing = true;
@@ -731,13 +697,11 @@ impl App {
                     ctx.request_repaint();
                 }
             }
-            #[cfg(windows)]
             Some(Command::CopyEnglish) => {
                 if let Some(image) = dash.english.image.clone() {
                     self.copy_pixels(image, "Translated image copied");
                 }
             }
-            #[cfg(windows)]
             Some(Command::SaveImage) => {
                 let translated = dash.english.image.as_ref().filter(|_| dash.english.showing);
                 let image = translated.unwrap_or(&shot.image);

@@ -30,16 +30,18 @@ unsafe extern "C" {
         startup: bool,
         label: *const c_char,
         other: *const c_char,
+        language: i32,
     );
     fn si_begin(action: i32, mode: i32, area: *const i32);
     fn si_feedback(s: *const c_char);
     fn si_login(change: i32) -> i32;
     fn si_time(out: *mut u16);
-    fn si_choose(save: bool) -> *mut c_char;
+    fn si_choose(kind: i32) -> *mut c_char;
     fn si_viewers() -> *mut c_char;
     fn si_release(ptr: *mut u8);
     fn si_text(text: *const c_char, size: i32, wrap: u32, w: *mut u32, h: *mut u32) -> *mut u8;
-    fn si_ocr(rgba: *const u8, w: u32, h: u32) -> *mut c_char;
+    fn si_languages() -> *mut c_char;
+    fn si_ocr(rgba: *const u8, w: u32, h: u32, language: i32) -> *mut c_char;
 }
 fn take(ptr: *mut c_char) -> Option<String> {
     if ptr.is_null() {
@@ -78,8 +80,19 @@ pub mod editor {
     pub fn install(view: isize, quiet: bool) {
         unsafe { si_install(view, quiet) }
     }
+    #[cfg(not(test))]
     pub fn parked(_: isize) -> bool {
         unsafe { si_hidden() }
+    }
+    #[cfg(test)]
+    thread_local! {static PARKED:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+    #[cfg(test)]
+    pub fn parked(_: isize) -> bool {
+        PARKED.get()
+    }
+    #[cfg(test)]
+    pub fn set_parked_for_test(parked: bool) {
+        PARKED.set(parked);
     }
     pub fn park(_: isize) {
         unsafe { si_hide() }
@@ -88,7 +101,13 @@ pub mod editor {
 pub mod native {
     use super::*;
     pub fn choose(_: isize, save: bool) -> Result<Option<PathBuf>, String> {
-        Ok(take(unsafe { si_choose(save) }).map(PathBuf::from))
+        Ok(take(unsafe { si_choose(i32::from(save)) }).map(PathBuf::from))
+    }
+    pub fn choose_translation(_: isize) -> Result<Option<PathBuf>, String> {
+        Ok(take(unsafe { si_choose(2) }).map(PathBuf::from))
+    }
+    pub fn choose_pack(_: isize) -> Result<Option<PathBuf>, String> {
+        Ok(take(unsafe { si_choose(3) }).map(PathBuf::from))
     }
     pub fn text_mask(text: &str, size: i32, w: u32, h: u32) -> Result<image::GrayImage, String> {
         make_mask(text, size, w, (w, h))
@@ -115,33 +134,119 @@ pub mod native {
 }
 pub mod ocr {
     use super::*;
-    pub fn recognize(img: RgbaImage) -> Result<String, String> {
-        let value = take(unsafe { si_ocr(img.as_ptr(), img.width(), img.height()) })
+    use image::imageops;
+    include!("ocr_tag.rs");
+
+    fn base_languages() -> &'static [(Tag, String)] {
+        static LIST: std::sync::OnceLock<Vec<(Tag, String)>> = std::sync::OnceLock::new();
+        LIST.get_or_init(|| {
+            // Keep the original indices so the menu and the request both refer
+            // to the exact language identifier returned by this Mac's Vision.
+            let mut list: Vec<(Tag, String)> = take(unsafe { si_languages() })
+                .and_then(|json| serde_json::from_str(&json).ok())
+                .unwrap_or_else(|| vec![(Tag::default(), "Auto".into())]);
+            if let Some(entry) = list
+                .iter_mut()
+                .find(|(id, _)| id.as_str().starts_with("zh-Hans"))
+            {
+                *entry = (
+                    Tag::from("zh-Hans-local".to_owned()),
+                    "Chinese (built in)".into(),
+                );
+            }
+            list
+        })
+    }
+
+    pub fn recognize_in(img: RgbaImage, language: Tag) -> Result<String, String> {
+        let lines = tagged_regions(img, language)?;
+        Ok(lines
+            .into_iter()
+            .map(|r| r.4)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
+    pub fn regions(img: RgbaImage) -> Result<Vec<TextRegion>, String> {
+        tagged_regions(img, Tag::default())
+    }
+
+    // Tiny crops need space around the outermost glyphs. Keep this work
+    // bounded and never enlarge an entire Retina screenshot.
+    fn prepare(mut img: RgbaImage) -> (RgbaImage, u32, u32) {
+        let (w, h) = img.dimensions();
+        if h > 128 || w > 1024 {
+            return (img, 1, 0);
+        }
+        let gray = |p: &image::Rgba<u8>| {
+            ((u32::from(p[0]) * 77 + u32::from(p[1]) * 150 + u32::from(p[2]) * 29) >> 8) as u8
+        };
+        let (mut low, mut high) = (255, 0);
+        for p in img.pixels() {
+            let v = gray(p);
+            low = low.min(v);
+            high = high.max(v);
+        }
+        if high > low && high - low < 100 {
+            for p in img.pixels_mut() {
+                let v = (u32::from(gray(p) - low) * 255 / u32::from(high - low)) as u8;
+                *p = image::Rgba([v, v, v, 255]);
+            }
+        }
+        let scale = if h < 60 { 4 } else { 2 };
+        let pad = 12;
+        let mut padded = RgbaImage::from_pixel(w + 2 * pad, h + 2 * pad, img[(0, 0)]);
+        imageops::replace(&mut padded, &img, pad.into(), pad.into());
+        let scaled = imageops::resize(
+            &padded,
+            padded.width() * scale,
+            padded.height() * scale,
+            imageops::FilterType::CatmullRom,
+        );
+        (scaled, scale, pad)
+    }
+
+    pub(crate) fn tagged_regions(img: RgbaImage, tag: Tag) -> Result<Vec<TextRegion>, String> {
+        let (w, h) = img.dimensions();
+        if w == 0 || h == 0 {
+            return Err("Empty image.".into());
+        }
+        let language =
+            i32::try_from(language_id(tag)).map_err(|_| "Selected OCR language unavailable.")?;
+        // Only one Vision request at a time, even if a hotkey interrupts a
+        // dashboard translation. Each request drains its own autorelease pool.
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _job = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (img, scale, pad) = prepare(img);
+        let json = take(unsafe { si_ocr(img.as_ptr(), img.width(), img.height(), language) })
             .ok_or("Apple Vision could not read the image.")?;
-        if value.trim().is_empty() {
-            Err("No text found. Try cropping closer to the text.".into())
-        } else {
-            Ok(value)
+        let mut boxes: Vec<TextRegion> =
+            serde_json::from_str(&json).map_err(|_| "Invalid Vision result.")?;
+        boxes.retain_mut(|(x, y, width, height, text)| {
+            let right = (*x + *width).div_ceil(scale).saturating_sub(pad).min(w);
+            let bottom = (*y + *height).div_ceil(scale).saturating_sub(pad).min(h);
+            *x = (*x / scale).saturating_sub(pad);
+            *y = (*y / scale).saturating_sub(pad);
+            *width = right.saturating_sub(*x);
+            *height = bottom.saturating_sub(*y);
+            *width > 0
+                && *height > 0
+                && !text.trim().is_empty()
+                && !text.contains('\0')
+                && (tag.as_str() != "zh-Hans-local"
+                    || text
+                        .chars()
+                        .any(|c| matches!(c,'\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')))
+        });
+        if boxes.is_empty() {
+            return Err("No text found. Try cropping closer to the text.".into());
         }
+        boxes.sort_by_key(|r| (r.1 + r.3 / 2, r.0));
+        Ok(boxes)
     }
+
     #[cfg(test)]
-    mod tests {
-        #[test]
-        fn reads_rendered_text_offline() {
-            let mut img = image::RgbaImage::from_pixel(820, 150, image::Rgba([255; 4]));
-            crate::native::label(
-                &mut img,
-                (20, 12),
-                "Offline capture 4827",
-                54,
-                [15, 15, 15, 255],
-            )
-            .unwrap();
-            let text = super::recognize(img).unwrap();
-            println!("Local OCR returned {text:?}");
-            assert!(text.contains("4827") && text.to_lowercase().contains("capture"));
-        }
-    }
+    include!("ocr_tests.rs");
 }
 pub mod capture {
     use super::*;
@@ -164,15 +269,27 @@ pub mod capture {
         Show,
     }
 
+    fn wakes_ui(event: &Event, foreground: bool) -> bool {
+        foreground || matches!(event, Event::Ready(..) | Event::Quit | Event::Show)
+    }
+
     #[derive(Clone)]
     struct Channel {
         tx: Sender<Event>,
         ctx: Context,
     }
     impl Channel {
+        // Used by AppKit on the main thread. The worker receives a visibility
+        // snapshot from the capture callback instead of touching NSWindow.
         fn send(&self, event: Event) {
+            self.send_capture(event, editor::parked(0));
+        }
+        fn send_capture(&self, event: Event, background: bool) {
+            let wake = wakes_ui(&event, !background);
             let _ = self.tx.send(event);
-            self.ctx.request_repaint();
+            if wake {
+                self.ctx.request_repaint();
+            }
         }
         fn feedback(&self, message: &str) {
             if let Ok(msg) = CString::new(message) {
@@ -180,8 +297,11 @@ pub mod capture {
             }
         }
         fn error(&self, message: &str) {
+            self.capture_error(message, editor::parked(0));
+        }
+        fn capture_error(&self, message: &str, background: bool) {
             self.feedback(message);
-            self.send(Event::Error(message.into()));
+            self.send_capture(Event::Error(message.into()), background);
         }
     }
     struct Job {
@@ -220,6 +340,7 @@ pub mod capture {
                     startup().unwrap_or(false),
                     keys[0].as_ptr(),
                     keys[1].as_ptr(),
+                    ocr::language_id(self.prefs.language) as i32,
                 )
             }
         }
@@ -259,7 +380,7 @@ pub mod capture {
                         background,
                         output::copy,
                     ),
-                    Err(_) => output.error("The screenshot could not be read."),
+                    Err(_) => output.capture_error("The screenshot could not be read.", background),
                 }
             }
         });
@@ -294,6 +415,15 @@ pub mod capture {
     pub fn after(_: u32, i: usize, out: Output) -> bool {
         with(|s| {
             s.prefs.output[i] = out;
+            s.changed()
+        })
+    }
+    pub fn language(_: u32, id: usize) -> bool {
+        let Some(tag) = ocr::language_by_id(id) else {
+            return false;
+        };
+        with(|s| {
+            s.prefs.language = tag;
             s.changed()
         })
     }
@@ -356,6 +486,9 @@ pub mod capture {
                     Output::ALL[(code % 2) as usize],
                 );
             }
+            100.. => {
+                language(1, (code - 100) as usize);
+            }
             _ => {}
         }
     }
@@ -404,19 +537,23 @@ pub mod capture {
     ) {
         let img = Arc::new(image);
         let id = recent.add(img.clone(), prefs.mode, read);
-        channel.send(Event::Recent { id, background });
+        channel.send_capture(Event::Recent { id, background }, background);
         let outputs = if background {
             [Output::Clipboard; 2]
         } else {
             prefs.output
         };
-        match output::deliver(img, read, outputs, write) {
-            Ok(Delivery::Preview(img, read)) => channel.send(Event::Image(img, read)),
+        match output::deliver_with(img, read, outputs, write, |img| {
+            ocr::recognize_in(img, prefs.language)
+        }) {
+            Ok(Delivery::Preview(img, read)) => {
+                channel.send_capture(Event::Image(img, read), background)
+            }
             Ok(Delivery::Copied(message)) => {
                 channel.feedback(message);
-                channel.send(Event::Copied(message));
+                channel.send_capture(Event::Copied(message), background);
             }
-            Err(e) => channel.error(&e),
+            Err(e) => channel.capture_error(&e, background),
         }
     }
     #[test]

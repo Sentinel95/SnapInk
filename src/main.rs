@@ -22,31 +22,24 @@ mod dashboard;
 mod edit;
 #[cfg(windows)]
 mod editor;
-#[cfg(windows)]
 mod english;
-#[cfg(windows)]
 mod english_paint;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
 mod ocr;
-#[cfg(windows)]
 mod offline;
-#[cfg(windows)]
 mod translation_ocr;
 mod output;
 mod recent;
 mod settings;
 mod style;
-#[cfg(windows)]
 mod translation;
 #[cfg(windows)]
 mod tray;
 mod view;
 mod viewer;
-#[cfg(windows)]
 mod zh_local;
-#[cfg(windows)]
 mod zh_rules;
 use capture::Action;
 use settings::{Mode, Output, Prefs, Shortcut};
@@ -155,9 +148,7 @@ struct Draft {
     error: String,
 }
 struct Recognition {
-    #[cfg(windows)]
     language: ocr::Tag,
-    #[cfg(windows)]
     translator: translation::PanelState,
     text: String,
     pending: Option<Receiver<Result<String, String>>>,
@@ -380,7 +371,6 @@ impl App {
         if !copy {
             return;
         }
-        #[cfg(windows)]
         if !self.dashboard.shown
             && self.direct_copy_id.is_none()
             && let Some(ocr) = &self.ocr
@@ -416,13 +406,9 @@ impl App {
         }
     }
     fn recognize(&mut self, ctx: &Context) {
-        self.recognize_as(
-            ctx,
-            #[cfg(windows)]
-            self.prefs.language,
-        );
+        self.recognize_as(ctx, self.prefs.language);
     }
-    fn recognize_as(&mut self, ctx: &Context, #[cfg(windows)] language: ocr::Tag) {
+    fn recognize_as(&mut self, ctx: &Context, language: ocr::Tag) {
         let Some(doc) = &self.doc else { return };
         if self.ocr.as_ref().is_some_and(|r| r.pending.is_some()) {
             return;
@@ -431,19 +417,14 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         self.ocr = Some(Recognition {
-            #[cfg(windows)]
             language,
-            #[cfg(windows)]
             translator: Default::default(),
             text: String::new(),
             pending: Some(rx),
             error: String::new(),
         });
         thread::spawn(move || {
-            #[cfg(windows)]
             let result = ocr::recognize_in((*img).clone(), language);
-            #[cfg(not(windows))]
-            let result = ocr::recognize((*img).clone());
             let _ = tx.send(result);
             ctx.request_repaint();
         });
@@ -620,7 +601,8 @@ impl App {
         });
         if !self.dashboard.shown && matches!(self.tool, Tool::Text | Tool::Move) && self.draft.is_none()
             && !self.settings_open && !Popup::is_any_open(ctx)
-            && !ctx.egui_wants_keyboard_input() && plain(Key::Delete)
+            && !ctx.egui_wants_keyboard_input()
+            && (plain(Key::Delete) || (cfg!(target_os = "macos") && plain(Key::Backspace)))
             && let Some(index) = self.selected_layer
             && let Some(doc) = self.doc.as_mut()
             && doc.delete_layer(index)

@@ -5,8 +5,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#endif
 #include <string>
 #include <thread>
 #include <vector>
@@ -85,11 +87,17 @@ static bool generate(llama_model* model, llama_context*& ctx, llama_batch_ext*& 
     return false; // Never display a silently truncated translation.
 }
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+#else
+int main(int argc, char** argv) {
+#endif
     if (argc != 2) return 1;
     const auto path = std::filesystem::path(argv[1]).u8string();
+#ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
+#endif
     llama_backend_init();
     auto params = llama_model_default_params();
     params.n_gpu_layers = 0;

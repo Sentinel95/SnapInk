@@ -6,7 +6,6 @@ struct Session {
     events: mpsc::Sender<Notice>,
 }
 
-#[cfg(windows)]
 #[test]
 fn extracted_text_retries_original_capture_in_chinese() {
     let mut s = Session::new();
@@ -37,11 +36,9 @@ fn extracted_text_retries_original_capture_in_chinese() {
 }
 
 #[cfg(windows)]
-#[test]
-fn queued_preview_and_repeated_tray_shots_do_not_reopen_the_window() {
+fn install_parked_test_editor(app: &mut App) {
     use std::ptr::{null, null_mut};
     use windows_sys::{Win32::UI::WindowsAndMessaging::*, core::w};
-    let mut s = Session::new();
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW,
@@ -59,8 +56,17 @@ fn queued_preview_and_repeated_tray_shots_do_not_reopen_the_window() {
         )
     };
     assert!(!hwnd.is_null());
-    s.app.hwnd = hwnd as isize;
-    editor::install(s.app.hwnd, true);
+    app.hwnd = hwnd as isize;
+    editor::install(app.hwnd, true);
+}
+
+#[test]
+fn queued_preview_and_repeated_tray_shots_do_not_reopen_the_window() {
+    let mut s = Session::new();
+    #[cfg(windows)]
+    install_parked_test_editor(&mut s.app);
+    #[cfg(target_os = "macos")]
+    editor::set_parked_for_test(true);
     s.app.tray = true;
     // A pending foreground preview may arrive after the editor was closed.
     s.events
@@ -92,16 +98,22 @@ fn queued_preview_and_repeated_tray_shots_do_not_reopen_the_window() {
     let output = s
         .ctx
         .run_ui(RawInput::default(), |ui| s.app.process_events(ui.ctx()));
+    let parked = editor::parked(s.app.hwnd as _);
+    #[cfg(target_os = "macos")]
+    editor::set_parked_for_test(false);
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, IsWindowVisible};
+        let visible = IsWindowVisible(s.app.hwnd as _);
+        DestroyWindow(s.app.hwnd as _);
+        assert_eq!(visible, 0);
+    }
     assert!(output.viewport_output.values().all(|v| {
         !v.commands
             .iter()
             .any(|c| matches!(c, ViewportCommand::Focus | ViewportCommand::Visible(true)))
     }));
-    assert!(editor::parked(hwnd));
-    assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0);
-    unsafe {
-        DestroyWindow(hwnd);
-    }
+    assert!(parked);
     assert!(s.app.doc.is_none() && s.app.ocr.is_none());
     assert!(s.app.dashboard.shown);
     assert_eq!(s.app.dashboard.selected, Some(4));
@@ -233,9 +245,7 @@ fn mac_copy_pasteboard_after_ocr_selection() {
     s.shot(12, true, true);
     s.click("Edit capture");
     s.app.ocr = Some(Recognition {
-        #[cfg(windows)]
         language: Default::default(),
-        #[cfg(windows)]
         translator: Default::default(),
         text: "Test capture 4827".into(),
         pending: None,
@@ -245,18 +255,27 @@ fn mac_copy_pasteboard_after_ocr_selection() {
     s.click("Test capture 4827");
     s.frame(vec![command_key(Key::A)]);
     assert!(s.ctx.egui_wants_keyboard_input());
+    let out = s.frame(vec![command_key(Key::C), Event::Copy]);
+    assert!(s.app.copied_images.is_empty());
+    let selected = out.platform_output.commands.into_iter().find_map(|cmd| match cmd {
+        OutputCommand::CopyText(text) => Some(text),
+        _ => None,
+    }).expect("Cmd+C must copy the selected OCR text");
+    assert_eq!(selected, "Test capture 4827");
+    let mut cb = arboard::Clipboard::new().unwrap();
+    output::copy(output::Content::Text(selected)).unwrap();
+    assert_eq!(cb.get_text().unwrap(), "Test capture 4827");
     let mut image = RgbaImage::from_pixel(700, 130, image::Rgba([255; 4]));
     crate::native::label(
         &mut image,
         (18, 14),
-        "Test capture 4827",
+        "Test capture 9264",
         48,
         [0, 0, 0, 255],
     )
     .unwrap();
-    let mut cb = arboard::Clipboard::new().unwrap();
     output::deliver(image.clone(), true, s.app.prefs.output, output::copy).unwrap();
-    assert!(cb.get_text().unwrap().contains("4827"));
+    assert!(cb.get_text().unwrap().contains("9264"));
     let image = Arc::new(image);
     let id = s.app.recent.add(image.clone(), Mode::Free, false);
     s.events
@@ -292,9 +311,7 @@ fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
     s.click("Edit capture");
     let edited = s.app.doc.as_ref().unwrap().image.clone();
     s.app.ocr = Some(Recognition {
-        #[cfg(windows)]
         language: Default::default(),
-        #[cfg(windows)]
         translator: Default::default(),
         text: "Test capture 4827".into(),
         pending: None,
@@ -304,7 +321,6 @@ fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
     s.click("Test capture 4827");
     s.frame(vec![command_key(Key::A)]);
     assert!(s.ctx.egui_wants_keyboard_input());
-    #[cfg(windows)]
     {
         let out = s.frame(vec![command_key(Key::C), Event::Copy]);
         assert!(
@@ -318,7 +334,6 @@ fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
                 .any(|cmd| matches!(cmd, OutputCommand::CopyText(t) if t == "Test capture 4827"))
         );
     }
-    #[cfg(windows)]
     {
         s.key(Key::End);
         for _ in 0..4 {
@@ -347,7 +362,6 @@ fn repeated_copy_after_capture_ignores_selected_ocr_and_preserves_edit() {
     s.key(Key::ArrowRight);
     s.assert_image_copy(&edited, vec![command_key(Key::C), Event::Copy]);
     assert!(Arc::ptr_eq(&edited, &s.app.doc.as_ref().unwrap().image));
-    #[cfg(windows)]
     {
         s.app.ocr.as_mut().unwrap().translator.worker = Some(|source, target, _| {
             assert_eq!(source, "Test capture 4827");
@@ -669,9 +683,7 @@ fn dashboard_resumes_the_same_document_and_view_across_navigation() {
     s.app.zoom = 2.;
     s.app.pan = vec2(15., 11.);
     s.app.ocr = Some(Recognition {
-        #[cfg(windows)]
         language: Default::default(),
-        #[cfg(windows)]
         translator: Default::default(),
         text: "Corrected".into(),
         pending: None,
@@ -760,7 +772,6 @@ fn cancel_picker_and_clear_history_preserve_the_current_edit() {
     assert!(s.app.doc.as_ref().unwrap().can_undo());
 }
 
-#[cfg(windows)]
 #[test]
 fn language_picker_is_scoped_to_the_selected_capture() {
     let mut s = Session::new();
@@ -778,7 +789,6 @@ fn language_picker_is_scoped_to_the_selected_capture() {
     assert!(s.app.copied_images.is_empty());
 }
 
-#[cfg(windows)]
 #[test]
 fn dashboard_english_preview_is_opt_in_and_preserves_original() {
     let mut s = Session::new();
@@ -824,7 +834,6 @@ fn dashboard_english_preview_is_opt_in_and_preserves_original() {
     assert!(s.app.dashboard.english.image.is_none());
 }
 
-#[cfg(windows)]
 #[test]
 fn translated_zoom_pan_fit_and_png() {
     let mut s = Session::new();
@@ -896,7 +905,6 @@ fn translated_zoom_pan_fit_and_png() {
     assert_eq!(s.app.dashboard.image_view.zoom, 1.);
 }
 
-#[cfg(windows)]
 #[test]
 fn translated_zoom_bounds_and_anchor() {
     let mut view = ImageView::default();
@@ -908,7 +916,6 @@ fn translated_zoom_bounds_and_anchor() {
     assert_eq!(view.zoom, 1.);
 }
 
-#[cfg(windows)]
 #[test]
 #[ignore = "Requires the staged offline model and CPU worker"]
 fn model_dashboard_languages_and_image_copy() {
@@ -950,7 +957,6 @@ fn model_dashboard_languages_and_image_copy() {
     assert!(result.contains('早'), "{result}");
 }
 
-#[cfg(windows)]
 #[test]
 fn original_zoom_copy_save_and_new_capture_reset() {
     let mut s = Session::new();
@@ -976,7 +982,6 @@ fn original_zoom_copy_save_and_new_capture_reset() {
     assert_eq!(s.app.dashboard.image_view.pan, Vec2::ZERO);
 }
 
-#[cfg(windows)]
 #[test]
 fn bottom_actions_are_ordered_and_visible_at_minimum_size() {
     let mut s = Session::new();
@@ -1083,6 +1088,42 @@ fn text_shortcut_double_click_apply_cancel_and_delete() {
     assert_eq!(s.app.doc.as_ref().unwrap().image, edited);
     s.history_icon(true);
     assert_eq!(s.app.doc.as_ref().unwrap().image, first);
+}
+
+#[test]
+fn native_delete_undo_and_redo_respect_text_focus() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(400, 220, image::Rgba([255; 4])));
+    let doc = s.app.doc.as_mut().unwrap();
+    let base = doc.image.clone();
+    doc.add_label((160, 90), "Keep", 30, [255, 0, 0, 255]).unwrap();
+    let annotated = doc.image.clone();
+    s.frame(vec![]);
+    s.key(Key::T);
+    let p = pos2(365., 290.);
+    s.gesture(p, p);
+    s.key(Key::Enter);
+    s.frame(vec![command_key(Key::A)]);
+    // The key labelled Delete on Apple keyboards sends Backspace.
+    let delete = if cfg!(target_os = "macos") { Key::Backspace } else { Key::Delete };
+    s.key(delete);
+    assert!(s.app.draft.as_ref().unwrap().text.is_empty());
+    assert_eq!(s.app.doc.as_ref().unwrap().image, annotated);
+    s.click("Cancel");
+    s.key(delete);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, base);
+    for (redo, expected) in [(false, annotated), (true, base)] {
+        let mut event = command_key(Key::Z);
+        let Event::Key { modifiers, .. } = &mut event else { unreachable!() };
+        modifiers.shift = redo;
+        s.frame(vec![Event::ModifiersChanged(*modifiers), event]);
+        assert_eq!(s.app.doc.as_ref().unwrap().image, expected);
+        let mut release = command_key(Key::Z);
+        if let Event::Key { pressed, .. } = &mut release {
+            *pressed = false;
+        }
+        s.frame(vec![release, Event::ModifiersChanged(Modifiers::NONE)]);
+    }
 }
 
 #[test]

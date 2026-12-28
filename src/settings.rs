@@ -150,7 +150,6 @@ impl Shortcut {
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    #[cfg(windows)]
     pub language: crate::ocr::Tag,
     pub mode: Mode,
     pub fixed: Option<Area>,
@@ -161,7 +160,6 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            #[cfg(windows)]
             language: Default::default(),
             mode: Mode::Free,
             fixed: None,

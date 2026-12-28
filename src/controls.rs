@@ -161,7 +161,6 @@ impl App {
         ui.add_space(6.);
         ui.separator();
         ui.add_space(6.);
-        #[cfg(windows)]
         {
             ComboBox::new("ocr-language-picker", "OCR language")
                 .width(285.)
@@ -177,7 +176,11 @@ impl App {
                         }
                     }
                 });
-            ui.weak("Auto uses Windows OCR and built-in Chinese recognition.");
+            ui.weak(if cfg!(target_os = "macos") {
+                "Auto detects languages on this Mac with Apple Vision."
+            } else {
+                "Auto uses Windows OCR and built-in Chinese recognition."
+            });
             ui.separator();
         }
         ui.strong("Global shortcuts");
@@ -284,7 +287,7 @@ impl App {
     }
 }
 
-#[cfg(all(windows, test))]
+#[cfg(test)]
 #[test]
 fn ocr_controls_fit_the_minimum_settings_window() {
     let ctx = Context::default();

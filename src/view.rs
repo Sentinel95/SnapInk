@@ -99,11 +99,9 @@ impl App {
                 Err(_) => {}
             }
         }
-        #[cfg(windows)]
         ocr.translator.poll(&mut self.status);
         let mut close = false;
         let mut retry = false;
-        #[cfg(windows)]
         let mut retry_language = None;
         Panel::right("reader")
             .default_size(310.)
@@ -113,17 +111,13 @@ impl App {
             .frame(Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(16))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    #[cfg(windows)]
                     let title = ocr.translator.title();
-                    #[cfg(not(windows))]
-                    let title = "Extracted text";
                     ui.label(RichText::new(title).strong().size(17.));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         close = quiet(ui, "x").on_hover_text("Close").clicked()
                     });
                 });
                 ui.add_space(6.);
-                #[cfg(windows)]
                 if ocr.translator.visible().is_some() {
                     ui.weak("Offline translation");
                 } else {
@@ -138,7 +132,6 @@ impl App {
                     ui.label(&ocr.error);
                     ui.horizontal_wrapped(|ui| {
                         retry = ui.button("Try again").clicked();
-                        #[cfg(windows)]
                         ui.menu_button("Read with...", |ui| {
                             for (tag, label) in ocr::languages() {
                                 if ui.button(label).clicked() {
@@ -150,15 +143,9 @@ impl App {
                     });
                 } else {
                     let height = (ui.available_height() - 56.).max(110.);
-                    #[cfg(windows)]
                     let height = (height - 120.).max(64.);
-                    #[cfg(windows)]
                     let (mut translation, field) =
                         (ocr.translator.visible(), ocr.translator.field_id());
-                    #[cfg(not(windows))]
-                    let (mut translation, field): (Option<&str>, _) =
-                        (None, Id::unique("ocr-result"));
-                    #[cfg_attr(not(windows), allow(unused_variables))]
                     let edited = Frame::NONE
                         .fill(surface(ui))
                         .inner_margin(10)
@@ -192,11 +179,9 @@ impl App {
                     if primary(ui, label, vec2(ui.available_width(), 34.)).clicked() {
                         self.status = output::copy_text(ui.ctx(), translation.unwrap_or(&ocr.text));
                     }
-                    #[cfg(windows)]
                     if edited && translation.is_none() {
                         ocr.translator.edited();
                     }
-                    #[cfg(windows)]
                     ScrollArea::vertical()
                         .id_salt("translation")
                         .show(ui, |ui| {
@@ -210,7 +195,6 @@ impl App {
         if retry {
             self.recognize(ui.ctx())
         }
-        #[cfg(windows)]
         if let Some(tag) = retry_language {
             self.recognize_as(ui.ctx(), tag);
         }

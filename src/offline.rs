@@ -2,10 +2,11 @@
 //! Only local anonymous pipes are used. The only argument is the local model path.
 use crate::{english_paint, ocr, translation_ocr};
 use image::RgbaImage;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
     collections::HashMap,
     io::{Read, Write},
-    os::windows::process::CommandExt,
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -58,7 +59,10 @@ pub const TARGETS: &[&str] = &[
 ];
 
 const MODEL: &str = "Hy-MT2-1.8B-Q4_K_M.gguf";
+#[cfg(windows)]
 const WORKER: &str = "SnapInkTranslate.exe";
+#[cfg(target_os = "macos")]
+const WORKER: &str = "SnapInkTranslate";
 const MISSING: &str = "Choose the optional Hy-MT2 pack in Dashboard > Languages first.";
 const FAILED: &str = "Offline translator stopped. Check the installation and available memory.";
 const INCOMPLETE: &str = "Translation incomplete. Try a shorter selection.";
@@ -66,7 +70,15 @@ static ACTIVE: Mutex<()> = Mutex::new(());
 
 fn folder() -> Option<PathBuf> {
     let path = std::env::current_exe().ok()?;
+    worker_dir(&path)
+}
+
+fn worker_dir(path: &std::path::Path) -> Option<PathBuf> {
     let root = path.parent()?;
+    #[cfg(target_os = "macos")]
+    if root.ends_with("Contents/MacOS") {
+        return Some(root.parent()?.join("Helpers"));
+    }
     #[cfg(test)]
     let root = root
         .ancestors()
@@ -76,8 +88,11 @@ fn folder() -> Option<PathBuf> {
 }
 
 fn valid_pack(path: &std::path::Path) -> bool {
-    matches!(path.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
-        && path.is_absolute()
+    #[cfg(windows)]
+    if !matches!(path.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_))) {
+        return false;
+    }
+    path.is_absolute()
         && path
             .file_name()
             .is_some_and(|n| n.eq_ignore_ascii_case(MODEL))
@@ -205,10 +220,12 @@ impl Worker {
                 Err(std::sync::TryLockError::Poisoned(p)) => break p.into_inner(),
             }
         };
-        let mut child = Command::new(dir.join(WORKER))
+        let mut cmd = Command::new(dir.join(WORKER));
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000 | 0x00004000); // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        let mut child = cmd
             .arg(pack_path().ok_or(MISSING)?)
             .current_dir(dir)
-            .creation_flags(0x08000000 | 0x00004000) // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -396,6 +413,25 @@ pub fn translate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn find_mac_worker_in_bundle_and_development_layouts() {
+        use std::path::Path;
+        for (exe, expected) in [
+            ("/Applications/SnapInk.app/Contents/MacOS/SnapInk", "/Applications/SnapInk.app/Contents/Helpers/SnapInkTranslate"),
+            ("/build/release/deps/SnapInk-123", "/build/release/Translator/SnapInkTranslate"),
+        ] {
+            assert_eq!(worker_dir(Path::new(exe)).unwrap().join(WORKER), Path::new(expected));
+        }
+    }
+
+    #[test]
+    fn reject_relative_and_incomplete_packs() {
+        assert!(!valid_pack(std::path::Path::new(MODEL)));
+        assert!(!valid_pack(&std::env::current_exe().unwrap()));
+    }
+
     #[test]
     fn pipes_reject_incomplete_or_invalid_results() {
         assert_eq!(read_reply(&b"\x02\0\0\0ok"[..]).as_deref(), Some("ok"));
@@ -496,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Requires staged Hy-MT2, Windows English OCR and built-in Chinese OCR"]
+    #[ignore = "Requires staged Hy-MT2 and English and Simplified Chinese OCR"]
     fn pixel_roundtrip() {
         let cancel = AtomicBool::new(false);
         let en = ocr::languages()
@@ -504,7 +540,14 @@ mod tests {
             .find(|(tag, _)| tag.as_str().starts_with("en"))
             .unwrap()
             .0;
+        #[cfg(windows)]
         let zh = ocr::Tag::from("zh-Hans-local".to_owned());
+        #[cfg(target_os = "macos")]
+        let zh = ocr::languages()
+            .into_iter()
+            .find(|(tag, _)| tag.as_str().starts_with("zh-Hans"))
+            .expect("Vision must support Simplified Chinese")
+            .0;
         for (i, source, read, target, labels, expected) in [
             (1, en, zh, 1, ["Good morning", "Thank you"], ["早", "谢"]),
             (

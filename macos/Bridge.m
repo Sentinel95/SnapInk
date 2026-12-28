@@ -17,12 +17,16 @@ void si_time(uint16_t *t) {
     t[0] = local.tm_hour; t[1] = local.tm_min; t[2] = local.tm_sec;
 }
 
-char *si_choose(bool save) {
+char *si_choose(int kind) {
     @autoreleasepool {
+        bool save = kind==1 || kind==2;
         NSSavePanel *panel = save ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
         if (save) {
             panel.allowedContentTypes = @[UTTypePNG];
-            panel.nameFieldStringValue = @"SnapInk.png";
+            panel.nameFieldStringValue = kind==2 ? @"SnapInk-translated.png" : @"SnapInk.png";
+        } else if (kind==3) {
+            panel.title = @"Choose an offline translation model";
+            panel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"gguf"] ?: UTTypeData];
         } else {
             panel.allowedContentTypes = @[UTTypePNG,UTTypeJPEG,UTTypeBMP,UTTypeWebP];
         }
@@ -79,9 +83,39 @@ uint8_t *si_text(const char *value,int size,unsigned wrap,unsigned *w,unsigned *
     }
 }
 
-char *si_ocr(const uint8_t *rgba,unsigned w,unsigned h) {
+// Use the same ordered list for the menu bar, preferences and Vision jobs.
+static NSArray<NSArray<NSString *> *> *recognizers(void) {
+    static NSArray *choices;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        VNRecognizeTextRequest *request=[VNRecognizeTextRequest new];
+        request.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
+        NSLocale *locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en"];
+        NSMutableArray *entries=[NSMutableArray array];
+        for (NSString *code in [request supportedRecognitionLanguagesAndReturnError:NULL]) {
+            NSString *label=[code hasPrefix:@"zh-Hans"] ? @"Chinese (built in)" :
+                ([locale localizedStringForLocaleIdentifier:code] ?: code);
+            [entries addObject:@[code,label]];
+        }
+        [entries sortUsingComparator:^NSComparisonResult(NSArray *a,NSArray *b) {
+            return [a[1] localizedCaseInsensitiveCompare:b[1]];
+        }];
+        [entries insertObject:@[@"",@"Auto"] atIndex:0];
+        choices=[entries copy];
+    });
+    return choices;
+}
+static char *jsonString(NSArray *values) {
+    NSData *data=[NSJSONSerialization dataWithJSONObject:values options:0 error:NULL];
+    if (!data) return NULL;
+    return strdup([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+}
+char *si_languages(void) {
+    @autoreleasepool { return jsonString(recognizers()); }
+}
+char *si_ocr(const uint8_t *rgba,unsigned w,unsigned h,int language) {
     @autoreleasepool {
-        if (!w || !h) return NULL;
+        if (!w || !h || language<0 || (NSUInteger)language>=recognizers().count) return NULL;
         CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
         CGDataProviderRef provider = CGDataProviderCreateWithData(NULL,rgba,(size_t)w*h*4,NULL);
         CGImageRef img = CGImageCreate(w,h,8,32,w*4,rgb,kCGImageAlphaLast | kCGBitmapByteOrder32Big,
@@ -91,7 +125,10 @@ char *si_ocr(const uint8_t *rgba,unsigned w,unsigned h) {
         VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
         request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
         request.usesLanguageCorrection = YES;
-        request.automaticallyDetectsLanguage = YES;
+        request.automaticallyDetectsLanguage = language==0;
+        if (language) request.recognitionLanguages = @[recognizers()[language][0]];
+        // The default 1/32 threshold drops ordinary labels in full-screen captures.
+        request.minimumTextHeight = MIN(1.0/32, 8.0/h);
         VNImageRequestHandler *reader = [[VNImageRequestHandler alloc] initWithCGImage:img options:@{}];
         CGImageRelease(img);
         NSError *error=nil;
@@ -99,9 +136,16 @@ char *si_ocr(const uint8_t *rgba,unsigned w,unsigned h) {
         NSMutableArray *lines=[NSMutableArray array];
         for (VNRecognizedTextObservation *item in request.results) {
             NSString *line = [item topCandidates:1].firstObject.string;
-            if (line.length) [lines addObject:line];
+            if (!line.length) continue;
+            // Vision uses normalized lower-left coordinates. SnapInk uses top-left pixels.
+            CGRect box=item.boundingBox;
+            int x=MAX(0,floor(CGRectGetMinX(box)*w));
+            int y=MAX(0,floor((1-CGRectGetMaxY(box))*h));
+            int right=MIN(w,ceil(CGRectGetMaxX(box)*w));
+            int bottom=MIN(h,ceil((1-CGRectGetMinY(box))*h));
+            if (x<right && y<bottom) [lines addObject:@[@(x),@(y),@(right-x),@(bottom-y),line]];
         }
-        return strdup([lines componentsJoinedByString:@"\n"].UTF8String);
+        return jsonString(lines);
     }
 }
 
@@ -182,7 +226,7 @@ static NSMenu *submenu(NSMenu *menu,NSString *label) {
     root.submenu=[[NSMenu alloc] initWithTitle:label];
     return root.submenu;
 }
-void si_menu(int mode,bool preview,bool readPreview,bool startup,const char *label,const char *other) {
+void si_menu(int mode,bool preview,bool readPreview,bool startup,const char *label,const char *other,int language) {
     NSMenu *menu=[NSMenu new];
     item(menu,@"Open SnapInk",3,NO);
     [menu addItem:NSMenuItem.separatorItem];
@@ -200,6 +244,12 @@ void si_menu(int mode,bool preview,bool readPreview,bool startup,const char *lab
         BOOL p=i ? readPreview : preview;
         item(outputs,@"Preview in editor",20+2*i,p);
         item(outputs,i ? @"Copy text to clipboard" : @"Copy image to clipboard",21+2*i,!p);
+    }
+    NSMenu *ocr=submenu(settings,@"OCR language");
+    int index=0;
+    for (NSArray *entry in recognizers()) {
+        item(ocr,entry[1],100+index,index==language);
+        index++;
     }
     [settings addItem:NSMenuItem.separatorItem];
     item(settings,@"Start in background at login",5,startup);
@@ -255,7 +305,7 @@ static NSMutableArray<NSPanel *> *panels;
 static int operation;
 static void finish(void) {
     busy=false;
-    if (wasVisible && !hidden) showEditor();
+    if (wasVisible && !si_hidden()) showEditor();
 }
 static void capture(NSArray<NSString *> *options) {
     NSString *name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"png"];
@@ -266,7 +316,7 @@ static void capture(NSArray<NSString *> *options) {
     task.terminationHandler=^(NSTask *completed) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completed.terminationStatus==0 && [NSFileManager.defaultManager fileExistsAtPath:path]) {
-                snap_result(path.fileSystemRepresentation,operation==1,background||hidden);
+                snap_result(path.fileSystemRepresentation,operation==1,background||si_hidden());
             } else {
                 [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
                 if (![options containsObject:@"-i"]) snap_result(NULL,false,false);

@@ -1,4 +1,4 @@
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(test)]
 use crate::ocr;
 use crate::settings::Output;
 use image::RgbaImage;
@@ -133,7 +133,7 @@ pub enum Delivery {
 
 // This runs on the capture worker, independent of editor visibility. Finish
 // recognition before opening the clipboard. A failed read must not clear it.
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(test)]
 pub fn deliver(
     image: impl Into<Arc<RgbaImage>>,
     read: bool,
