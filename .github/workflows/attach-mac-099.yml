@@ -1,0 +1,64 @@
+name: Attach tested SnapInk 0.9.9 disk image
+on:
+  push:
+    branches: [build/attach-mac-099]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Sentinel95/SnapInk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the exact Mac job, attach the DMG and check the public download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Sentinel95/SnapInk
+        run: |
+          set -euo pipefail
+          api=repos/Sentinel95/SnapInk
+          mac=SnapInk-v0.9.9-macOS-arm64.dmg
+          test "$(gh api "$api/actions/runs/52362922233" --jq '.conclusion')" = success
+          test "$(gh api "$api/actions/runs/52362922233" --jq '.head_sha')" = 68149b71d2504d0fe90f8f9cdfb291215b01d12b
+          test "$(gh api "$api/actions/artifacts/18079274032" --jq '.workflow_run.id')" = 52362922233
+          gh api "$api/actions/artifacts/18079274032/zip" > mac.zip
+          echo '6b3c6952ae74b855193e10a258a2db3cf05b53bb2d105dc08c0b599ee78dc3f6  mac.zip' | sha256sum -c -
+          unzip -p mac.zip "$mac" > "$mac"
+          echo "1a6a5534df6527831bd1b911fd5cc780d5dc58b5b9ea27e0d90b14668c26e554  $mac" | sha256sum -c -
+          gh release view v0.9.9 --json assets,body > current.json
+          jq -e 'any(.assets[]; .name=="SnapInk-v0.9.9-Setup-x64.msi")' current.json
+          if jq -e --arg file "$mac" 'any(.assets[]; .name==$file)' current.json >/dev/null; then
+            echo "Verifying existing asset without overwriting it"
+          else
+            gh release upload v0.9.9 "$mac"
+          fi
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/$mac" -o public.dmg
+          echo "1a6a5534df6527831bd1b911fd5cc780d5dc58b5b9ea27e0d90b14668c26e554  public.dmg" | sha256sum -c -
+          cat > notes.md <<'EOF'
+          ## SnapInk 0.9.9 for Apple silicon
+
+          [Download the Mac disk image](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-macOS-arm64.dmg) (Apple silicon, macOS 13 deployment target). Quit SnapInk, open the DMG, then drag SnapInk into Applications. This build is ad hoc signed and has no Apple notarization. macOS may block it on first launch. Screen Recording permission is required for capture.
+
+          - Press **T** to add or edit text, **V** to drag any annotation by its selection box, and **Delete** to remove it. Undo with Command+Z and redo with Command+Shift+Z.
+          - Zoom, pan, copy and save original or translated images at full resolution.
+          - Apple Vision reads text locally. Control+Shift+5 copies recognized text. Command+C copies the selected words in the OCR panel.
+          - Basic Chinese-to-English previews work without a pack. For multilingual translation, choose the same [optional Hy-MT2 file](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) as Windows in **Dashboard → Languages → Select pack**.
+
+          All 105 automated tests passed on macOS 15.8.3 on Apple silicon. Apple Vision returned an OCR error in a separate test on a hosted macOS 27.0.1 runner. OCR on macOS 27 and physical MacBook Neo hardware still needs verification.
+
+          [Mac source code](https://github.com/Sentinel95/SnapInk/tree/68149b71d2504d0fe90f8f9cdfb291215b01d12b) · [Tests and DMG verification on macOS 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/52362922233)
+
+          Mac DMG SHA-256
+
+              1a6a5534df6527831bd1b911fd5cc780d5dc58b5b9ea27e0d90b14668c26e554
+
+          ---
+
+          EOF
+          gh release view v0.9.9 --json body --jq .body > original.md
+          if ! grep -Fq '1a6a5534df6527831bd1b911fd5cc780d5dc58b5b9ea27e0d90b14668c26e554' original.md; then
+            cat original.md >> notes.md
+            gh release edit v0.9.9 --title "SnapInk v0.9.9 for Windows and macOS" --notes-file notes.md
+          fi
+          gh release view v0.9.9 --json assets --jq '.assets[].url'
