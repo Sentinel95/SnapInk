@@ -182,9 +182,9 @@ pub mod ocr {
     // Vision can miss a short label surrounded by a desktop of solid color.
     // Discard only exact background pixels. Stop scanning as soon as the
     // foreground cannot fit the bounded enlargement below.
-    fn sparse_crop(img: RgbaImage) -> (RgbaImage, u32, u32) {
+    fn sparse_crop(img: RgbaImage, trim_small: bool) -> (RgbaImage, u32, u32) {
         let (w, h) = img.dimensions();
-        if w <= 1024 && h <= 128 {
+        if !trim_small && w <= 1024 && h <= 128 {
             return (img, 0, 0);
         }
         let bg = img[(0, 0)];
@@ -285,9 +285,51 @@ pub mod ocr {
         // dashboard translation. Each request drains its own autorelease pool.
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _job = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let (img, left, top) = sparse_crop(img);
+        let (img, left, top) = sparse_crop(img, false);
+        let small = img.width() <= 1024 && img.height() <= 128;
+        let retry = (small && img.pixels().any(|p| *p != img[(0, 0)]))
+            .then(|| img.clone());
         let (w, h) = img.dimensions();
-        let (img, scale, pad) = prepare(img);
+        let (scaled, scale, pad) = prepare(img);
+        let mut boxes = detect(&scaled, language, (left, top, w, h), scale, pad)?;
+        if boxes.is_empty() && let Some(original) = retry {
+            // Vision can miss small glyphs surrounded by wide margins. Trim
+            // the uniform surround and keep the offset for image translation.
+            let (tight, dx, dy) = sparse_crop(original, true);
+            let bounds = (left + dx, top + dy, tight.width(), tight.height());
+            let (mut line, scale, pad) = prepare(tight);
+            boxes = detect(&line, language, bounds, scale, pad)?;
+            if boxes.is_empty() {
+                // Separate touching antialiased strokes. A final pass reverses
+                // the polarity for bright labels on a dark background.
+                for p in line.pixels_mut() {
+                    let v = if p[0] > 96 { 255 } else { 0 };
+                    *p = image::Rgba([v, v, v, 255]);
+                }
+                boxes = detect(&line, language, bounds, scale, pad)?;
+                if boxes.is_empty() {
+                    imageops::invert(&mut line);
+                    for pixel in line.pixels_mut() {
+                        pixel[3] = 255;
+                    }
+                    boxes = detect(&line, language, bounds, scale, pad)?;
+                }
+            }
+        }
+        if boxes.is_empty() {
+            return Err("No text found. Try cropping closer to the text.".into());
+        }
+        boxes.sort_by_key(|r| (r.1 + r.3 / 2, r.0));
+        Ok(boxes)
+    }
+
+    fn detect(
+        img: &RgbaImage,
+        language: i32,
+        (left, top, w, h): (u32, u32, u32, u32),
+        scale: u32,
+        pad: u32,
+    ) -> Result<Vec<TextRegion>, String> {
         let json = take(unsafe { si_ocr(img.as_ptr(), img.width(), img.height(), language) })
             .ok_or("Apple Vision could not read the image.")?;
         let mut boxes: Vec<TextRegion> =
@@ -303,10 +345,6 @@ pub mod ocr {
             *y += top;
             *width > 0 && *height > 0 && !text.trim().is_empty() && !text.contains('\0')
         });
-        if boxes.is_empty() {
-            return Err("No text found. Try cropping closer to the text.".into());
-        }
-        boxes.sort_by_key(|r| (r.1 + r.3 / 2, r.0));
         Ok(boxes)
     }
 
