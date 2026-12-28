@@ -4,6 +4,8 @@ struct Session {
     ctx: Context,
     app: App,
     events: mpsc::Sender<Notice>,
+    size: Vec2,
+    pixels_per_point: f32,
 }
 
 #[cfg(target_os = "macos")]
@@ -151,7 +153,13 @@ impl Session {
         install(&ctx);
         let (events, rx) = mpsc::channel();
         let app = App::with_events(0, Prefs::default(), recent::Recent::default(), rx);
-        Self { ctx, app, events }
+        Self {
+            ctx,
+            app,
+            events,
+            size: vec2(790., 490.),
+            pixels_per_point: 1.,
+        }
     }
     fn shot(&mut self, pixel: u8, background: bool, ocr: bool) {
         let image = Arc::new(RgbaImage::from_pixel(
@@ -164,11 +172,13 @@ impl Session {
         self.app.process_events(&self.ctx);
     }
     fn frame(&mut self, events: Vec<Event>) -> FullOutput {
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(790., 490.))),
+        let mut input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             events,
             ..Default::default()
         };
+        input.viewports.get_mut(&ViewportId::ROOT).unwrap().native_pixels_per_point =
+            Some(self.pixels_per_point);
         self.ctx.run_ui(input, |ui| self.app.render(ui))
     }
     fn gesture(&mut self, from: Pos2, to: Pos2) {
@@ -229,8 +239,43 @@ impl Session {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("Missing button {label}"));
-        assert!(point.x < 790. && point.y < 490.);
+        assert!(Rect::from_min_size(Pos2::ZERO, self.size).contains(point));
         self.gesture(point, point);
+    }
+
+    fn assert_bottom_actions(&mut self) {
+        self.frame(vec![]);
+        let output = self.frame(vec![]);
+        assert_eq!(output.pixels_per_point, self.pixels_per_point);
+        let labels = if self.app.dashboard.shown {
+            ["OCR", "Copy image", "Save image"]
+        } else {
+            ["OCR", "Copy", "Save PNG"]
+        };
+        let screen = Rect::from_min_size(Pos2::ZERO, self.size);
+        if self.app.dashboard.shown {
+            for label in ["−", "+", "Fit", "Edit capture", "Languages..."] {
+                assert!(output.shapes.iter().any(|shape| match &shape.shape {
+                    Shape::Text(t) if t.galley.text() == label =>
+                        screen.intersect(shape.clip_rect).contains_rect(t.visual_bounding_rect()),
+                    _ => false,
+                }), "missing or clipped {label} at {screen:?}");
+            }
+        }
+        let mut right = 0.;
+        for label in labels {
+            let (rect, clip) = output.shapes.iter().find_map(|shape| match &shape.shape {
+                Shape::Text(t) if t.galley.text() == label =>
+                    Some((t.visual_bounding_rect(), shape.clip_rect)),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {label}"));
+            assert!(
+                rect.left() > right && rect.top() > self.size.y - 140.
+                    && screen.intersect(clip).contains_rect(rect),
+                "{label} {rect:?}, screen {screen:?}, clip {clip:?}"
+            );
+            right = rect.right();
+        }
     }
 }
 
@@ -1005,23 +1050,119 @@ fn bottom_actions_are_ordered_and_visible_at_minimum_size() {
     s.shot(12, true, false);
     let id = s.app.recent.snapshot()[0].id;
     s.app.dashboard.arrived(id, true);
-    for labels in [["OCR", "Copy image", "Save image"], ["OCR", "Copy", "Save PNG"]] {
-        if labels[1] == "Copy" {
+    s.assert_bottom_actions();
+    s.click("Edit capture");
+    s.assert_bottom_actions();
+}
+
+#[test]
+fn mac_display_layout_sweep() {
+    use crate::display_tests::{EXTERNAL, RETINA};
+    let mut s = Session::new();
+    s.shot(71, true, false);
+    for dashboard in [true, false] {
+        if !dashboard {
             s.click("Edit capture");
         }
-        s.frame(vec![]);
-        let output = s.frame(vec![]);
-        let mut right = 0.;
-        for label in labels {
-            let rect = output.shapes.iter().find_map(|shape| match &shape.shape {
-                Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect()),
-                _ => None,
-            }).unwrap_or_else(|| panic!("missing {label}"));
-            assert!(rect.left() > right && rect.right() < 790. && rect.top() > 350. && rect.bottom() < 490., "{label} {rect:?}");
-            right = rect.right();
+        for (screens, scale) in [(RETINA, 2.), (EXTERNAL, 1.)] {
+            s.pixels_per_point = scale;
+            for &(w, h) in screens {
+                let full = vec2(w as f32, h as f32);
+                // Reserve space for the menu, title bar and Dock, then resize the window.
+                let available = vec2(full.x, (full.y - 110.).max(490.));
+                let minimum = vec2(790., 490.);
+                for size in [full, available, (available + minimum) * 0.5] {
+                    s.size = size;
+                    s.assert_bottom_actions();
+                }
+            }
         }
     }
 }
+
+#[test]
+fn macbook_neo_retina_drag_zoom_and_png() {
+    for &(w, h) in crate::display_tests::NEO {
+        let mut s = Session::new();
+        s.size = vec2(w as f32, h as f32);
+        s.pixels_per_point = 2.;
+        let mut pixels = RgbaImage::from_pixel(2 * w, 2 * h, image::Rgba([255; 4]));
+        let source = Arc::new(pixels.clone());
+        pixels.put_pixel(2 * w - 1, 2 * h - 1, image::Rgba([5, 20, 90, 255]));
+        let translated = Arc::new(pixels);
+        let id = s.app.recent.add(source.clone(), Mode::Free, false);
+        let dash = &mut s.app.dashboard;
+        dash.arrived(id, true);
+        dash.english.id = Some(id);
+        dash.english.image = Some(translated.clone());
+        for (label, expected) in [("Original", &source), ("English", &translated)] {
+            s.click(label);
+            s.assert_bottom_actions();
+            s.click("+");
+            s.click("+");
+            s.click("−");
+            assert_eq!(s.app.dashboard.image_view.zoom, 1.25);
+            let p = pos2(s.size.x * 0.6, s.size.y * 0.55);
+            let q = p + vec2(25., 12.);
+            let pointer = |pos, pressed| Event::PointerButton {
+                pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE,
+            };
+            s.frame(vec![Event::PointerMoved(p), pointer(p, true)]);
+            s.frame(vec![Event::PointerMoved(q)]);
+            s.frame(vec![pointer(q, false)]);
+            assert_ne!(s.app.dashboard.image_view.pan, Vec2::ZERO, "{label} {w}x{h}");
+            s.click("Copy image");
+            assert!(Arc::ptr_eq(&s.app.copied_images.pop().unwrap(), expected));
+            let path = std::env::temp_dir().join(format!(
+                "snapink-neo-{}-{w}-{label}.png", std::process::id()
+            ));
+            assert!(!path.exists());
+            s.app.dashboard.save_destination = Some(path.clone());
+            s.click("Save image");
+            let saved = image::open(&path).unwrap().into_rgba8();
+            std::fs::remove_file(path).unwrap();
+            assert_eq!(saved.dimensions(), (2 * w, 2 * h));
+            assert!(saved == **expected, "{label} {w}x{h} export");
+            s.click("Fit");
+            assert_eq!(s.app.dashboard.image_view.zoom, 1.);
+            assert_eq!(s.app.dashboard.image_view.pan, Vec2::ZERO);
+            s.size.y = h as f32 - 110.;
+            s.assert_bottom_actions();
+        }
+        s.click("Edit capture");
+        s.assert_bottom_actions();
+        let output = s.frame(vec![]);
+        let texture = s.app.texture.as_ref().unwrap().id();
+        let rect = output.shapes.iter().find_map(|shape| match &shape.shape {
+            Shape::Mesh(mesh) if mesh.texture_id == texture => Some(mesh.calc_bounds()),
+            _ => None,
+        }).expect("editor image");
+        let scale = rect.width() / (2 * w) as f32;
+        let point = rect.center();
+        s.key(Key::T);
+        s.gesture(point, point);
+        s.frame(vec![Event::Text("Retina".into())]);
+        s.click("Add text");
+        for tool in [Tool::Text, Tool::Box] {
+            if tool == Tool::Box {
+                s.app.select_tool(tool);
+                s.gesture(point - vec2(70., 40.), point + vec2(70., 40.));
+            }
+            s.key(Key::V);
+            let before = s.app.doc.as_ref().unwrap().layer_bounds(0).unwrap();
+            let grab = rect.min + before.center().to_vec2() * scale;
+            let delta = vec2(72., 36.);
+            s.gesture(grab, grab + delta * scale);
+            assert_eq!(s.app.doc.as_ref().unwrap().layer_bounds(0), Some(before.translate(delta)));
+            s.assert_bottom_actions();
+            s.key(Key::Delete);
+            assert!(s.app.doc.as_ref().unwrap().image == source);
+        }
+        s.click("Copy");
+        assert!(s.app.copied_images.pop().unwrap() == source);
+    }
+}
+
 #[test]
 fn label_keys_respect_text_focus_escape_and_document_changes() {
     let mut s = Session::new();

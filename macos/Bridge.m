@@ -305,8 +305,23 @@ bool si_bind(int i,unsigned mods,unsigned key) {
     return true;
 }
 
+// Use points, not backing pixels. Larger Text and the Dock can leave less
+// room than the default 1060 x 710 content area plus the window title bar.
+static NSRect fitInitialFrame(NSRect frame, NSRect usable, NSSize minimum) {
+    if (NSIsEmptyRect(usable)) return frame;
+    frame.size.width = MAX(minimum.width, MIN(frame.size.width, usable.size.width));
+    frame.size.height = MAX(minimum.height, MIN(frame.size.height, usable.size.height));
+    frame.origin.x = MAX(NSMinX(usable), MIN(NSMinX(frame), NSMaxX(usable)-frame.size.width));
+    frame.origin.y = MIN(NSMaxY(usable)-frame.size.height, MAX(NSMinY(frame), NSMinY(usable)));
+    return frame;
+}
+
 void si_install(void *view,bool quiet) {
     editor=[(__bridge NSView *)view window];
+    NSScreen *screen=editor.screen ?: NSScreen.mainScreen;
+    NSRect minimum=[editor frameRectForContentRect:NSMakeRect(0,0,790,490)];
+    NSRect fitted=fitInitialFrame(editor.frame,screen.visibleFrame,minimum.size);
+    if (!NSEqualRects(editor.frame,fitted)) [editor setFrame:fitted display:NO];
     handler=[SnapMenu new];
     statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     statusItem.button.image=[NSImage imageWithSystemSymbolName:@"viewfinder" accessibilityDescription:@"SnapInk"];
@@ -388,6 +403,8 @@ static void dismissPanels(void) {
 - (void)rightMouseDown:(NSEvent *)event {dismissPanels();finish();}
 - (void)keyDown:(NSEvent *)event {if(event.keyCode==53){dismissPanels();finish();}}
 - (void)mouseUp:(NSEvent *)event {
+    // A release can arrive after Escape or after a new set of panels opens.
+    if (!busy || ![panels containsObject:self.window]) return;
     [self mouseDragged:event];
     NSRect box=NSIntegralRect([self.window convertRectToScreen:self.box]);
     int x=box.origin.x,y=NSMaxY(NSScreen.screens.firstObject.frame)-NSMaxY(box);

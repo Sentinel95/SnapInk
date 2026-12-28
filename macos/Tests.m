@@ -2,8 +2,13 @@
 #import "Bridge.m"
 #include <assert.h>
 static int lastAction = -1;
+static int savedCount;
+static NSRect savedArea;
 void snap_action(int code) { lastAction=code; }
-void snap_region(int x,int y,int w,int h) { abort(); }
+void snap_region(int x,int y,int w,int h) {
+    savedArea=NSMakeRect(x,y,w,h);
+    savedCount++;
+}
 void snap_result(const char *path,bool read,bool bg) { abort(); }
 static void waitForAction(int code) {
     NSDate *until=[NSDate dateWithTimeIntervalSinceNow:3];
@@ -29,6 +34,99 @@ static OSStatus simulateShortcut(UInt32 identifier) {
     return result;
 }
 
+static NSEvent *pointerEvent(NSWindow *panel,NSEventType type,CGFloat x,CGFloat y) {
+    return [NSEvent mouseEventWithType:type location:NSMakePoint(x,y) modifierFlags:0
+        timestamp:0 windowNumber:panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+}
+static void checkFixedSelection(void) {
+    // Call only this view's local responders. Never show the panel, enqueue
+    // system events or start a screenshot. Operation 2 updates the region only.
+    SnapPanel *panel=[[SnapPanel alloc] initWithContentRect:NSMakeRect(40,80,360,220)
+        styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    SnapSelection *selection=[[SnapSelection alloc] initWithFrame:NSMakeRect(0,0,360,220)];
+    panel.contentView=selection;
+    operation=2;
+    wasVisible=false;
+    CGFloat x=NSMinX(panel.frame);
+    CGFloat top=NSMaxY(NSScreen.screens.firstObject.frame)-NSMinY(panel.frame);
+    panels=[NSMutableArray arrayWithObject:panel];
+    busy=true;
+    [selection mouseDown:pointerEvent(panel,NSEventTypeLeftMouseDown,320,180)];
+    [selection mouseDragged:pointerEvent(panel,NSEventTypeLeftMouseDragged,70,40)];
+    assert(NSEqualRects(selection.box,NSMakeRect(70,40,250,140)));
+    [selection mouseUp:pointerEvent(panel,NSEventTypeLeftMouseUp,70,40)];
+    assert(savedCount==1 && NSEqualRects(savedArea,NSMakeRect(x+70,top-180,250,140)));
+    assert(!busy && !panels && !panel.visible && si_hidden());
+
+    panels=[NSMutableArray arrayWithObject:panel];
+    busy=true;
+    [selection mouseDown:pointerEvent(panel,NSEventTypeLeftMouseDown,250,50)];
+    [selection mouseDragged:pointerEvent(panel,NSEventTypeLeftMouseDragged,-80,350)];
+    assert(NSEqualRects(selection.box,NSMakeRect(0,50,250,170)));
+    [selection mouseUp:pointerEvent(panel,NSEventTypeLeftMouseUp,-80,350)];
+    assert(savedCount==2 && NSEqualRects(savedArea,NSMakeRect(x,top-220,250,170)));
+    assert(!busy && !panels && !panel.visible && si_hidden());
+
+    panels=[NSMutableArray arrayWithObject:panel];
+    busy=true;
+    [selection mouseDown:pointerEvent(panel,NSEventTypeLeftMouseDown,40,60)];
+    [selection mouseDragged:pointerEvent(panel,NSEventTypeLeftMouseDragged,120,80)];
+    NSEvent *escape=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:0 windowNumber:panel.windowNumber context:nil
+        characters:@"\033" charactersIgnoringModifiers:@"\033" isARepeat:NO keyCode:53];
+    [selection keyDown:escape];
+    assert(!busy && !panels && savedCount==2 && !panel.visible && si_hidden());
+    // A late release must neither overwrite the saved area nor dismiss a
+    // new selection session that started before the old event arrived.
+    NSEvent *late=pointerEvent(panel,NSEventTypeLeftMouseUp,120,80);
+    [selection mouseUp:late];
+    assert(!busy && !panels && savedCount==2);
+    SnapPanel *next=[[SnapPanel alloc] initWithContentRect:panel.frame styleMask:panel.styleMask
+        backing:NSBackingStoreBuffered defer:NO];
+    panels=[NSMutableArray arrayWithObject:next];
+    busy=true;
+    [selection mouseUp:late];
+    assert(busy && panels.firstObject==next && savedCount==2 && !next.visible);
+    dismissPanels();
+    finish();
+    operation=0;
+}
+
+static void checkWindowSize(NSSize minimum, CGFloat width, CGFloat height) {
+    // Offset the display to the left and allow for menu bar and Dock.
+    NSRect space=NSMakeRect(-width, 68, width, height-100);
+    NSRect start=NSMakeRect(-1060,0,1060,740);
+    NSRect frame=fitInitialFrame(start,space,minimum);
+    if (space.size.height>=minimum.height && space.size.width>=minimum.width)
+        assert(NSContainsRect(space,frame));
+    assert(NSMaxY(frame)<=NSMaxY(space));
+    assert(frame.size.width>=minimum.width && frame.size.height>=minimum.height);
+    assert(NSEqualRects(frame,fitInitialFrame(frame,space,minimum)));
+}
+
+static void checkMacScreens(NSWindow *window) {
+    NSSize minimum=[window frameRectForContentRect:NSMakeRect(0,0,790,490)].size;
+    checkWindowSize(minimum,1024,640);
+    checkWindowSize(minimum,1204,753);
+    checkWindowSize(minimum,1408,881);
+    checkWindowSize(minimum,1637,1024);
+    // Read all modes exposed by each connected display. Never switch modes.
+    NSUInteger count=0;
+    for (NSScreen *screen in NSScreen.screens) {
+        CGDirectDisplayID display=[screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+        NSArray *modes=CFBridgingRelease(CGDisplayCopyAllDisplayModes(display,NULL));
+        for (id value in modes) {
+            CGDisplayModeRef mode=(__bridge CGDisplayModeRef)value;
+            CGFloat width=CGDisplayModeGetWidth(mode),height=CGDisplayModeGetHeight(mode);
+            if (width<=0 || height<=100) continue;
+            checkWindowSize(minimum,width,height);
+            count++;
+        }
+    }
+    printf("Checked initial frame on all %lu available display modes and four Neo presets.\n",(unsigned long)count);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -36,6 +134,7 @@ int main(void) {
         NSWindow *w=[[NSWindow alloc] initWithContentRect:NSMakeRect(80,80,640,420)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
         [w makeKeyAndOrderFront:nil];
+        checkMacScreens(w);
         si_install((__bridge void *)w.contentView,false);
         si_menu(1,true,false,false,"Ctrl + Shift + 4","Ctrl + Shift + 5",0);
         assert(statusItem && statusItem.menu && statusItem.button.image);
@@ -55,8 +154,12 @@ int main(void) {
         assert(si_bind(1,7,118));
         UInt32 active=ids[1];
         assert(!si_bind(1,7,0) && ids[1]==active);
+        EventHotKeyRef original=keys[1];
+        assert(!si_bind(1,7,119)); // Already bound to the screenshot action.
+        assert(keys[1]==original && ids[1]==active);
         si_hide();
         assert(si_hidden() && !w.visible);
+        checkFixedSelection();
         assert(simulateShortcut(old)==eventNotHandledErr);
         for (int action=0;action<2;action++) {
             lastAction=-1;
@@ -103,7 +206,7 @@ int main(void) {
         si_release(json);si_release(mask);free(pixels);
         si_stop();
         assert(!keys[0] && !keys[1] && !hotHandler && !statusItem);
-        puts("Menu, shortcuts, hide/reopen, app selection, text rendering, Vision and private pasteboard checks passed.");
+        puts("Menu, shortcut conflicts, fixed-region drag/clip/cancel, hide/reopen, app selection, text rendering, Vision and private pasteboard checks passed.");
     }
     return 0;
 }

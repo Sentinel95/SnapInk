@@ -61,8 +61,8 @@ if [[ "${GITHUB_ACTIONS:-}" == true || -n "${SNAPINK_TEST_MODEL:-}" ]]; then
             exit 1
         fi
         cargo test --release --locked --bin SnapInk -- --ignored --test-threads=1 --nocapture \
-            offline::tests model_dashboard ocr_memory_cycle | tee "$work/model-tests.log"
-        grep -Fq "test result: ok. 6 passed;" "$work/model-tests.log"
+            offline::tests model_dashboard ocr_memory_cycle macbook_neo_model_roundtrip | tee "$work/model-tests.log"
+        grep -Fq "test result: ok. 7 passed;" "$work/model-tests.log"
     )
 fi
 

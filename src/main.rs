@@ -970,3 +970,5 @@ impl Drop for App {
 
 #[cfg(all(test, windows))]
 mod isolated_tests;
+#[cfg(test)]
+mod display_tests;

@@ -86,7 +86,9 @@ Open the DMG and drag SnapInk into Applications. This build is ad hoc signed and
 2. Double-click **Build SnapInk.command**, or run `bash macos/build.sh` from the extracted project directory in Terminal. Run this from your desktop with other copies of SnapInk closed. The native test briefly opens a window and registers Control+Option+Shift+F7 and F8 in sequence.
 3. The script runs the AppKit integration checks and Rust tests before building the app. It verifies the arm64 binary, deployment target, local signature, launch and disk image. On success, find `dist/SnapInk-v0.9.9-macOS-arm64.dmg` and drag SnapInk into Applications.
 
-Set `SNAPINK_TEST_MODEL` to the absolute path of the optional GGUF file to include the six model tests in a local build. The GitHub Actions runner checks the model checksum, runs these tests and checks the real pasteboard. The disk image includes the CPU helper and excludes the model.
+Set `SNAPINK_TEST_MODEL` to the absolute path of the optional GGUF file to include the seven model tests in a local build. The GitHub Actions runner checks the model checksum, runs these tests and checks the real pasteboard. The disk image includes the CPU helper and excludes the model.
+
+The display suite covers the four MacBook Neo scaling presets, MacBook Air and Pro sizes, iMac, Studio Display, Pro Display XDR, and landscape, ultrawide and portrait monitors. It simulates 1× and 2× layouts. AppKit also checks the window against every mode listed by the test Mac. [Review the test sizes](src/display_tests.rs).
 
 Read [the Mac guide](macos/ReadMe.txt) for shortcuts, screen recording access and menu bar behavior. Use the [manual checklist](macos/Checks.md) to verify captures and sign-in on the target computer.
 
