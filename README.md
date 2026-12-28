@@ -6,7 +6,7 @@ Capture a region or window, annotate the screenshot, and copy text with on-devic
 
 | Download | What you need |
 | --- | --- |
-| [SnapInk v0.9.3 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.3/SnapInk-v0.9.3-Setup-x64.msi) | 28.84 MB MSI. Includes the translation engine and Chinese OCR. |
+| [SnapInk v0.9.6 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.6/SnapInk-v0.9.6-Setup-x64.msi) | 29.07 MB MSI. Includes the translation engine and Chinese OCR. |
 | [Optional offline translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) | 1.13 GB from [Tencent on Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF). Keep the file on a local drive, then choose **Dashboard → Languages → Select pack**. |
 | [SnapInk v0.6.1 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) | The new offline translation features are Windows-only. |
 
@@ -18,11 +18,31 @@ Select text in **Extracted text** and press **Ctrl+C** to copy the selection. Us
 
 When SnapInk is in the tray, a regular capture already puts the image on the clipboard. Press **Ctrl+V** to paste it. The app in front handles **Ctrl+C** and can replace your screenshot with its own selection.
 
-## Windows 0.9.3
+## Windows 0.9.6
+
+The Windows installer now closes the running installed copy before checking for files in use. Portable copies in other folders are left alone.
+
+Zoom either Dashboard image with **+**, **-** or the wheel. Drag to pan and choose **Fit** to reset. Switching between the original and translation keeps your position. At the bottom, **Copy image** and **Save image** use the entire visible version at full resolution. Saving creates a PNG. In the editor, **OCR**, **Copy** and **Save PNG** are together at the bottom right.
 
 When you request image translation, SnapInk starts opening the local model while OCR reads the image. The translator waits until OCR finishes before allocating its inference buffers. On larger CPUs it can use up to eight threads for input and six for generation. The worker exits after the translation. Standard OCR keeps its models ready for five seconds between captures, then frees them. Your existing language pack still works.
 
-SnapInk 0.9.3 for Windows keeps the Hy-MT2 1.8B translation model optional. Both Dashboard and the editor translate on the PC. The previous online translation options have been removed.
+SnapInk 0.9.6 for Windows keeps the Hy-MT2 1.8B translation model optional. Both Dashboard and the editor translate on the PC. The previous online translation options have been removed.
+
+### Do I need the translation pack?
+
+**No pack is needed to capture an image or copy text from it.** In **Settings → OCR language**, leave **Auto** selected to use built-in Chinese recognition and Windows OCR. That setting controls which text SnapInk reads. It does not translate the clipboard contents.
+
+| Windows feature | Without the pack | With the Hy-MT2 pack |
+| --- | --- | --- |
+| Capture, edit, zoom, copy and save images | Available | Available |
+| Capture + OCR and copy recognized text | Available | Available |
+| Chinese OCR | Built in | Built in |
+| OCR for other languages | Uses installed Windows recognizers | Same Windows recognizers |
+| Dashboard → Translate to English | Basic Chinese-to-English dictionary preview. Unrecognized phrases may stay unchanged. | Offline AI translation |
+| Dashboard → Languages → choose a translation target | Unavailable | Available for supported languages |
+| Editor → translate extracted text | Unavailable | Available offline |
+
+The model does not install additional Windows OCR languages. If you only want to paste recognized text, use **Ctrl+Shift+5** with the default shortcuts, then **Ctrl+V**.
 
 ### Capture and copy
 
@@ -70,21 +90,21 @@ Use Windows 11 x64. The MSI includes Chinese OCR and the translation engine. The
 
 ### Install or switch from the portable ZIP
 
-1. Save edits and any captures you want to keep. Right-click the tray icon and choose **Exit SnapInk**. Closing the window leaves SnapInk running. Exiting clears the in-memory dashboard.
-2. Use the SnapInk 0.9.3 MSI. It is unsigned. To check the download, run the command below from its folder and compare the result with the published SHA-256.
+1. Save edits and any captures you want to keep. For a portable copy, right-click the tray icon and choose **Exit SnapInk**. Closing the window leaves SnapInk running. Exiting clears the in-memory dashboard.
+2. Use the SnapInk 0.9.6 MSI. It is unsigned. To check the download, run the command below from its folder and compare the result with the published SHA-256.
 3. Open the MSI and select **Next**. Optionally check **Also create a desktop shortcut**, then select **Next**, **Install** and **Finish**. Setup installs to `%LOCALAPPDATA%\Programs\SnapInk` for your Windows account and adds SnapInk to Start.
 4. Launch SnapInk from Start. Check your capture shortcuts and **Settings > Start in tray at sign-in**. Setup redirects an existing SnapInk tray startup entry to the installed copy. Your preferences remain in `%LOCALAPPDATA%\SnapInk\settings.json`.
 5. If switching from the ZIP, test a capture and paste it with **Ctrl+V**. Once satisfied, move any personal files out of the old extracted folder before deleting it. Setup leaves that folder alone.
 
 ```powershell
-Get-FileHash .\SnapInk-v0.9.3-Setup-x64.msi -Algorithm SHA256
+Get-FileHash .\SnapInk-v0.9.6-Setup-x64.msi -Algorithm SHA256
 ```
 
-The published v0.9.3 MSI should match `6AD0FF42478D4A9EC0BE45A07EFC29BB51597E08A943D6F864489DAA3E091295`.
+The published v0.9.6 Windows MSI has SHA-256 `f0d53d4659f2977d8e2392b54a6051f7595abb5727a8f62ebf7c7ae910d0dc6b`.
 
 ### Upgrade or uninstall
 
-Exit SnapInk from the tray before running a newer MSI. Setup replaces the older MSI installation and blocks downgrades. To remove SnapInk, turn off **Start in tray at sign-in**, exit the app and choose **Windows Settings > Apps > Installed apps > SnapInk > Uninstall**. Your settings file and exported PNGs remain on disk.
+Save any edits and captures before upgrading. After you click **Install**, setup asks the installed SnapInk to exit through its tray command and waits for it to close. This clears unsaved edits and in-memory history. If setup asks you to retry, finish any active capture, close any dialogs and choose **Exit SnapInk** in the tray, then select **Retry**. Setup replaces the older MSI installation and blocks downgrades. To remove SnapInk, turn off **Start in tray at sign-in**, save any work and choose **Windows Settings > Apps > Installed apps > SnapInk > Uninstall**. Your settings file and exported PNGs remain on disk.
 
 ### Portable ZIP
 
@@ -98,9 +118,9 @@ When SnapInk is hidden or minimized, each screenshot copies the latest image to 
 
 ### Translate a screenshot offline
 
-Select a capture and click **Translate to English**, or use its right-click menu. For a different output, click **Languages...**, choose the OCR source and target language, then click **Translate**. For example, choose your English recognizer and **Simplified Chinese**. Auto combines the built-in Chinese reader with the default Windows recognizer. To read another script, select its installed Windows OCR language. This selection is separate from your capture hotkey settings.
+Select a capture and click **Translate to English**, or use its right-click menu. To choose another output language with the optional pack, click **Languages...**, choose the OCR source and target language, then click **Translate**. For example, choose your English recognizer and **Simplified Chinese**. Auto combines the built-in Chinese reader with the default Windows recognizer. To read another script, select its installed Windows OCR language. This selection is separate from your capture hotkey settings.
 
-The image keeps its original dimensions. Choose **Original** or the target language to compare, then **Copy English image** or **Copy translation** to keep the preview. **Copy image**, **Ctrl+C**, **Open in viewer** and **Edit capture** still use the original. Changing captures or leaving Dashboard discards the preview.
+Choose **Original** or the target language to compare. The Dashboard keyboard shortcut **Ctrl+C**, right-click menu, **Open in viewer** and **Edit capture** still use the original. Changing captures or leaving Dashboard discards the translation preview.
 
 Translation runs on the CPU in a hidden process. SnapInk sends text only through local pipes. The worker exits after each job or cancellation. Ordinary screenshots, tray captures and OCR do not start it. SnapInk never downloads a model or calls an online translation service.
 
@@ -234,6 +254,6 @@ Use Windows PowerShell with WiX Toolset 3 and its UI extension. Run the Rust tes
 .\setup\msi\Test-Plan.ps1
 ```
 
-The output is `target\msi\SnapInk-v0.9.3-Setup-x64.msi`. The plan checks use Windows Installer without installing files. Run them on a clean Windows 11 x64 account to check the per-user path, both desktop shortcut choices, simulated Windows 10 rejection and downgrade protection. Use `-OfflineLink` only when Windows Installer validation is unavailable. It skips WiX validation. Rebuilt packages can have different hashes.
+The output is `target\msi\SnapInk-v0.9.6-Setup-x64.msi`. Run `setup\msi\Test-Upgrade.ps1` to test installer sequencing, exit handling and file replacement with hidden test processes in temporary folders. The plan checks use Windows Installer without installing files. Run them on a clean Windows 11 x64 account to check the per-user path, both desktop shortcut choices, simulated Windows 10 rejection and downgrade protection. Use `-OfflineLink` only when Windows Installer validation is unavailable. It skips WiX validation. Rebuilt packages can have different hashes.
 
 For a new release, update the Cargo and MSI versions, generate a new ProductCode, keep the UpgradeCode stable and update the test package path. Verify installation, startup, upgrade and removal on a test account before publishing.

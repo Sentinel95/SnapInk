@@ -66,6 +66,17 @@
     <WixVariable Id="WixUIBannerBmp" Value="$(var.Assets)\banner.bmp"/>
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch SnapInk"/>
     <CustomAction Id="OpenEditor" FileKey="EditorExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes"/>
+    <Binary Id="SnapInkShutdown" SourceFile="$(var.Assets)\CloseSnapInk.dll"/>
+    <CustomAction Id="CloseSnapInk" BinaryKey="SnapInkShutdown" DllEntry="CloseSnapInk" Execute="firstSequence" Return="check" Impersonate="yes"/>
+    <!-- Prefer the interactive desktop after the user confirms Install.
+         The execute sequence covers basic and silent installations. -->
+    <InstallUISequence>
+      <Custom Action="CloseSnapInk" After="ProgressDlg">NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED</Custom>
+
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="CloseSnapInk" Before="InstallValidate">NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED</Custom>
+    </InstallExecuteSequence>
     <UI>
       <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9"/>
       <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12"/>
@@ -84,6 +95,7 @@
         <Control Id="Desktop" Type="CheckBox" X="20" Y="111" Width="324" Height="17" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Also create a desktop shortcut"/>
         <Control Id="Register" Type="Text" X="20" Y="146" Width="330" Height="34" Text="The optional AI translation pack is a separate download. Setup keeps your shortcuts and sign-in preference."/>
         <Control Id="Default" Type="Text" X="20" Y="185" Width="330" Height="40" Text="Save any open edits and quit SnapInk from the tray before installing. Capture history is cleared when you quit."/>
+        <Control Id="ExitWarning" Type="Text" X="20" Y="183" Width="330" Height="42" Text="Setup will exit the installed copy of SnapInk when you click Install. Save your edits and captures first. Unsaved edits and dashboard history will be lost."/>
         <Control Id="Bottom" Type="Line" X="0" Y="234" Width="370" Height="0"/>
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back">
           <Publish Event="NewDialog" Value="WelcomeDlg">1</Publish>

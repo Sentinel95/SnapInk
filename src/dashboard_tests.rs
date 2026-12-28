@@ -810,7 +810,7 @@ fn dashboard_english_preview_is_opt_in_and_preserves_original() {
     assert!(!s.app.dashboard.english.showing);
     s.click("English");
     assert!(s.app.dashboard.english.showing);
-    s.click("Copy English image");
+    s.click("Copy image");
     assert!(Arc::ptr_eq(
         &s.app.copied_images.pop().unwrap(),
         &translated
@@ -818,6 +818,90 @@ fn dashboard_english_preview_is_opt_in_and_preserves_original() {
     s.assert_image_copy(&source, vec![Event::Copy]);
     s.shot(96, true, false);
     assert!(s.app.dashboard.english.image.is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn translated_zoom_pan_fit_and_png() {
+    let mut s = Session::new();
+    s.shot(12, true, false);
+    let original = s.app.recent.snapshot()[0].clone();
+    let mut pixels = (*original.image).clone();
+    pixels.put_pixel(1799, 899, image::Rgba([250, 231, 90, 255]));
+    let translated = Arc::new(pixels);
+    let dash = &mut s.app.dashboard;
+    dash.arrived(original.id, true);
+    dash.english.id = Some(original.id);
+    dash.english.image = Some(translated.clone());
+    dash.english.showing = true;
+    s.click("+");
+    assert_eq!(s.app.dashboard.image_view.zoom, 1.25);
+    s.click("−");
+    assert_eq!(s.app.dashboard.image_view.zoom, 1.);
+    for _ in 0..4 {
+        s.click("+");
+    }
+    let p = pos2(520., 260.);
+    s.frame(vec![Event::PointerMoved(p), Event::PointerButton {
+        pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE,
+    }]);
+    let q = p + vec2(40., 20.);
+    s.frame(vec![Event::PointerMoved(q)]);
+    s.frame(vec![Event::PointerButton {
+        pos: q, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE,
+    }]);
+    assert!(s.app.dashboard.image_view.pan.x > 0.);
+    let zoom = s.app.dashboard.image_view.zoom;
+    s.click("Original");
+    assert!(!s.app.dashboard.english.showing);
+    s.assert_image_copy(&original.image, vec![Event::Copy]);
+    s.click("English");
+    assert_eq!(s.app.dashboard.image_view.zoom, zoom);
+    s.click("Save image"); // cancel
+    assert!(s.app.dashboard.english.showing);
+    s.app.dashboard.save_destination = Some(std::env::temp_dir());
+    s.click("Save image");
+    assert!(s.app.status.starts_with("Save failed."));
+    assert!(s.app.dashboard.english.showing);
+    let path = std::env::temp_dir().join(format!("snapink-translated-{}.png", std::process::id()));
+    assert!(!path.exists());
+    s.app.dashboard.save_destination = Some(path.clone());
+    s.click("Save image");
+    assert_eq!(s.app.status, "Image saved");
+    let saved = image::open(&path).unwrap().into_rgba8();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(&saved, translated.as_ref());
+    assert!(s.app.copied_images.is_empty());
+    assert!(Arc::ptr_eq(&original.image, &s.app.recent.snapshot()[0].image));
+    s.click("Copy image");
+    assert!(Arc::ptr_eq(&translated, &s.app.copied_images.pop().unwrap()));
+    s.click("Fit");
+    assert_eq!(s.app.dashboard.image_view.zoom, 1.);
+    assert_eq!(s.app.dashboard.image_view.pan, Vec2::ZERO);
+    s.frame(vec![Event::PointerMoved(p)]);
+    let wheel = |delta| Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0., delta),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    };
+    s.frame(vec![wheel(4.)]);
+    assert!(s.app.dashboard.image_view.zoom > 1.);
+    s.frame(vec![wheel(-8.)]);
+    assert_eq!(s.app.dashboard.image_view.zoom, 1.);
+}
+
+#[cfg(windows)]
+#[test]
+fn translated_zoom_bounds_and_anchor() {
+    let mut view = ImageView::default();
+    view.zoom_by(2., vec2(17., 22.));
+    assert_eq!(view.pan, vec2(-17., -22.));
+    view.zoom_by(100., Vec2::ZERO);
+    assert_eq!(view.zoom, 16.);
+    view.zoom_by(0.001, Vec2::ZERO);
+    assert_eq!(view.zoom, 1.);
 }
 
 #[cfg(windows)]
@@ -844,11 +928,71 @@ fn model_dashboard_languages_and_image_copy() {
     assert!(s.app.dashboard.english.showing, "{}", s.app.status);
     s.click("Original");
     s.click("Simplified Chinese");
-    s.click("Copy translation");
+    s.click("+");
+    assert!(s.app.dashboard.image_view.zoom > 1.);
+    s.click("Copy image");
     let translated = s.app.copied_images.pop().unwrap();
+    let path = std::env::temp_dir().join(format!("snapink-model-{}.png", std::process::id()));
+    assert!(!path.exists());
+    s.app.dashboard.save_destination = Some(path.clone());
+    s.click("Save image");
+    let png = image::open(&path).unwrap().into_rgba8();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(&png, translated.as_ref());
     assert_ne!(*translated, *image);
     assert_eq!(*s.app.recent.snapshot()[0].image, *image);
     let result =
         ocr::recognize_in((*translated).clone(), "zh-Hans-local".to_string().into()).unwrap();
     assert!(result.contains('早'), "{result}");
+}
+
+#[cfg(windows)]
+#[test]
+fn original_zoom_copy_save_and_new_capture_reset() {
+    let mut s = Session::new();
+    s.shot(12, true, false);
+    let original = s.app.recent.snapshot()[0].clone();
+    s.app.dashboard.arrived(original.id, true);
+    s.click("+");
+    s.click("+");
+    s.click("−");
+    assert_eq!(s.app.dashboard.image_view.zoom, 1.25);
+    s.click("Copy image");
+    assert!(Arc::ptr_eq(&original.image, &s.app.copied_images.pop().unwrap()));
+    let path = std::env::temp_dir().join(format!("snapink-original-{}.png", std::process::id()));
+    assert!(!path.exists());
+    s.app.dashboard.save_destination = Some(path.clone());
+    s.click("Save image");
+    let saved = image::open(&path).unwrap().into_rgba8();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(&saved, original.image.as_ref());
+    s.shot(78, true, false);
+    s.frame(vec![]);
+    assert_eq!(s.app.dashboard.image_view.zoom, 1.);
+    assert_eq!(s.app.dashboard.image_view.pan, Vec2::ZERO);
+}
+
+#[cfg(windows)]
+#[test]
+fn bottom_actions_are_ordered_and_visible_at_minimum_size() {
+    let mut s = Session::new();
+    s.shot(12, true, false);
+    let id = s.app.recent.snapshot()[0].id;
+    s.app.dashboard.arrived(id, true);
+    for labels in [["OCR", "Copy image", "Save image"], ["OCR", "Copy", "Save PNG"]] {
+        if labels[1] == "Copy" {
+            s.click("Edit capture");
+        }
+        s.frame(vec![]);
+        let output = s.frame(vec![]);
+        let mut right = 0.;
+        for label in labels {
+            let rect = output.shapes.iter().find_map(|shape| match &shape.shape {
+                Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect()),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {label}"));
+            assert!(rect.left() > right && rect.right() < 790. && rect.top() > 350. && rect.bottom() < 490., "{label} {rect:?}");
+            right = rect.right();
+        }
+    }
 }

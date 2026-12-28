@@ -17,10 +17,16 @@ pub(super) struct Dashboard {
     pub(super) selected: Option<u64>,
     scroll_to_newest: bool,
     thumbs: HashMap<u64, TextureHandle>,
-    preview: Option<(u64, TextureHandle)>,
+    preview: Option<(u64, bool, TextureHandle)>,
     confirm: Option<Confirm>,
     #[cfg(windows)]
     english: crate::english::Preview,
+    #[cfg(windows)]
+    view_id: Option<u64>,
+    #[cfg(windows)]
+    image_view: ImageView,
+    #[cfg(all(test, windows))]
+    save_destination: Option<std::path::PathBuf>,
     #[cfg(windows)]
     target: usize,
     #[cfg(windows)]
@@ -32,6 +38,7 @@ impl Dashboard {
         self.confirm = None;
         #[cfg(windows)]
         {
+            self.view_id = None;
             self.english = Default::default();
         }
         self.selected = Some(id);
@@ -44,6 +51,7 @@ impl Dashboard {
         self.confirm = None;
         #[cfg(windows)]
         {
+            self.view_id = None;
             self.english = Default::default();
         }
         self.preview = None;
@@ -78,6 +86,83 @@ fn texture(ctx: &Context, shot: &Capture, limit: u32) -> TextureHandle {
         TextureOptions::LINEAR,
     )
 }
+#[cfg(windows)]
+struct ImageView {
+    zoom: f32,
+    pan: Vec2,
+}
+
+#[cfg(windows)]
+impl Default for ImageView {
+    fn default() -> Self {
+        Self { zoom: 1., pan: Vec2::ZERO }
+    }
+}
+
+#[cfg(windows)]
+impl ImageView {
+    fn zoom_by(&mut self, factor: f32, anchor: Vec2) {
+        let next = (self.zoom * factor).clamp(1., 16.);
+        self.pan = anchor - (anchor - self.pan) * (next / self.zoom);
+        self.zoom = next;
+    }
+
+    fn controls(&mut self, ui: &mut Ui) {
+        if ui.add_enabled(self.zoom > 1., Button::new("−")).on_hover_text("Zoom out").clicked() {
+            self.zoom_by(0.8, Vec2::ZERO);
+        }
+        ui.monospace(format!("{:.2}×", self.zoom));
+        if ui.add_enabled(self.zoom < 16., Button::new("+")).on_hover_text("Zoom in").clicked() {
+            self.zoom_by(1.25, Vec2::ZERO);
+        }
+        if ui.button("Fit").on_hover_text("Reset zoom and position").clicked() {
+            *self = Self::default();
+        }
+    }
+
+    fn paint(&mut self, ui: &Ui, tex: &TextureHandle, area: Rect, response: &Response) {
+        if response.hovered() {
+            // Only consume new wheel movement. Smoothed momentum can otherwise
+            // keep zooming after a direction change or a click on Fit.
+            let delta = ui.input(|i| i.events.iter().map(|event| {
+                match event {
+                    Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.command => {
+                        delta.y * match unit {
+                            MouseWheelUnit::Point => 1.,
+                            MouseWheelUnit::Line => 40.,
+                            MouseWheelUnit::Page => area.height(),
+                        }
+                    }
+                    _ => 0.,
+                }
+            }).sum::<f32>());
+            if delta != 0. {
+                let cursor = response.hover_pos().unwrap_or(area.center());
+                self.zoom_by((delta * 0.003).exp(), cursor - area.center());
+            }
+        }
+        if self.zoom > 1. {
+            if response.dragged_by(PointerButton::Primary) {
+                self.pan += response.drag_delta();
+            }
+            response.clone().on_hover_cursor(if response.dragged() {
+                CursorIcon::Grabbing
+            } else {
+                CursorIcon::Grab
+            });
+        }
+        let size = tex.resolution_vec2();
+        let fit = (area.width() / size.x).min(area.height() / size.y).min(1.);
+        let scaled = size * (fit * self.zoom);
+        let bound = ((scaled - area.size()) * 0.5).max(Vec2::ZERO);
+        self.pan = self.pan.clamp(-bound, bound);
+        let rect = Rect::from_center_size(area.center() + self.pan, scaled);
+        let painter = ui.painter_at(area);
+        painter.image(tex.id(), rect, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE);
+        painter.rect_stroke(rect, 0, Stroke::new(1., edge(ui)), StrokeKind::Outside);
+    }
+}
+
 fn paint_image(ui: &Ui, tex: &TextureHandle, area: Rect) {
     let size = tex.resolution_vec2();
     let scale = (area.width() / size.x).min(area.height() / size.y).min(1.);
@@ -132,6 +217,8 @@ enum Command {
     English,
     #[cfg(windows)]
     CopyEnglish,
+    #[cfg(windows)]
+    SaveImage,
     Choose,
     Open(Target),
     Edit,
@@ -467,6 +554,10 @@ impl App {
         let editing = self.editing_id == Some(shot.id);
         #[cfg(windows)]
         {
+            if dash.view_id != Some(shot.id) {
+                dash.view_id = Some(shot.id);
+                dash.image_view = ImageView::default();
+            }
             if let Some(message) = dash.english.poll(shot.id) {
                 self.status = message;
                 dash.preview = None;
@@ -488,6 +579,8 @@ impl App {
                     shot.image.width(),
                     shot.image.height()
                 ));
+                #[cfg(windows)]
+                dash.image_view.controls(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if quiet(ui, "Remove")
                         .on_hover_text("Remove this original from Dashboard")
@@ -517,16 +610,6 @@ impl App {
                             dash.preview = None;
                         }
                     }
-                    if ui
-                        .button(if dash.english.target != 0 {
-                            "Copy translation"
-                        } else {
-                            "Copy English image"
-                        })
-                        .clicked()
-                    {
-                        command = Some(Command::CopyEnglish);
-                    }
                 } else if translate_button(ui).clicked() {
                     command = Some(Command::English);
                 }
@@ -539,14 +622,26 @@ impl App {
                     dash.confirm = Some(Confirm::Languages(shot.id));
                 }
             });
+            #[cfg(windows)]
+            let translated_visible = dash.english.image.is_some() && dash.english.showing;
+
             let (area, preview) = ui.allocate_exact_size(
                 vec2(ui.available_width(), (ui.available_height() - 60.).max(40.)),
+                #[cfg(windows)]
+                Sense::click_and_drag(),
+                #[cfg(not(windows))]
                 Sense::click(),
             );
             if let Some(action) = capture_menu(&preview, shot.id, true, editing) {
                 command = Some(action);
             }
-            if dash.preview.as_ref().map(|p| p.0) != Some(shot.id) {
+            // Keep the small preview until the user actually zooms in.
+            #[cfg(windows)]
+            let detailed = dash.image_view.zoom > 1.
+                && shot.image.width().max(shot.image.height()) > 1600;
+            #[cfg(not(windows))]
+            let detailed = false;
+            if dash.preview.as_ref().map(|p| (p.0, p.1)) != Some((shot.id, detailed)) {
                 #[cfg(windows)]
                 let translated = dash
                     .english
@@ -560,11 +655,21 @@ impl App {
                     });
                 #[cfg(windows)]
                 let shot = translated.as_ref().unwrap_or(shot);
-                dash.preview = Some((shot.id, texture(&ctx, shot, 1600)));
+                let limit = if detailed { 4096 } else { 1600 };
+                dash.preview = Some((shot.id, detailed, texture(&ctx, shot, limit)));
             }
-            paint_image(ui, &dash.preview.as_ref().unwrap().1, area.shrink(10.));
+            let tex = &dash.preview.as_ref().unwrap().2;
+            #[cfg(windows)]
+            dash.image_view.paint(ui, tex, area.shrink(10.), &preview);
+            #[cfg(not(windows))]
+            paint_image(ui, tex, area.shrink(10.));
             ui.add_space(5.);
             ui.horizontal(|ui| {
+                let compact = ui.available_width() < 560.;
+                if compact {
+                    ui.spacing_mut().button_padding.x = 6.;
+                    ui.spacing_mut().item_spacing.x = 4.;
+                }
                 if primary(
                     ui,
                     if editing {
@@ -572,7 +677,7 @@ impl App {
                     } else {
                         "Edit capture"
                     },
-                    vec2(133., 35.),
+                    vec2(if compact { 114. } else { 133. }, 35.),
                 )
                 .on_hover_text(if editing {
                     "Continue your current edit   Enter"
@@ -590,20 +695,25 @@ impl App {
                 {
                     command = Some(Command::Open(Target::Default));
                 }
-                if ui
-                    .button("Copy image")
-                    .on_hover_text(platform_hint!("Copy original   Ctrl+C"))
-                    .clicked()
-                {
-                    command = Some(Command::Copy);
-                }
-                if ui
-                    .button("OCR")
-                    .on_hover_text("Open in editor and read text")
-                    .clicked()
-                {
-                    command = Some(Command::Read);
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    #[cfg(windows)]
+                    if primary(ui, "Save image", vec2(99., 33.))
+                        .on_hover_text("Save the full image shown as a PNG")
+                        .clicked()
+                    {
+                        command = Some(Command::SaveImage);
+                    }
+                    if ui.button("Copy image").on_hover_text("Copy the full image shown").clicked() {
+                        command = Some(Command::Copy);
+                        #[cfg(windows)]
+                        if translated_visible {
+                            command = Some(Command::CopyEnglish);
+                        }
+                    }
+                    if ui.button("OCR").on_hover_text("Open original in editor and read text").clicked() {
+                        command = Some(Command::Read);
+                    }
+                });
             });
         });
         match command {
@@ -625,6 +735,29 @@ impl App {
             Some(Command::CopyEnglish) => {
                 if let Some(image) = dash.english.image.clone() {
                     self.copy_pixels(image, "Translated image copied");
+                }
+            }
+            #[cfg(windows)]
+            Some(Command::SaveImage) => {
+                let translated = dash.english.image.as_ref().filter(|_| dash.english.showing);
+                let image = translated.unwrap_or(&shot.image);
+                #[cfg(not(test))]
+                let destination = if translated.is_some() {
+                    native::choose_translation(self.hwnd)
+                } else {
+                    native::choose(self.hwnd, true)
+                };
+                #[cfg(test)]
+                let destination: Result<_, String> = Ok(dash.save_destination.take());
+                match destination {
+                    Ok(Some(path)) => {
+                        self.status = match image.save_with_format(path, image::ImageFormat::Png) {
+                            Ok(()) => "Image saved".into(),
+                            Err(e) => format!("Save failed. {e}"),
+                        };
+                    }
+                    Ok(None) => {}
+                    Err(e) => self.status = e,
                 }
             }
             Some(Command::Choose) => {

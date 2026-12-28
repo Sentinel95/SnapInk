@@ -6,17 +6,23 @@ use windows_sys::{
 };
 
 pub fn choose(owner: isize, save: bool) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, save, false)
+    choose_file(owner, save.then_some("SnapInk.png"), false)
+}
+
+#[cfg(not(test))]
+pub fn choose_translation(owner: isize) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, Some("SnapInk-translated.png"), false)
 }
 
 pub fn choose_pack(owner: isize) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, false, true)
+    choose_file(owner, None, true)
 }
 
-fn choose_file(owner: isize, save: bool, pack: bool) -> Result<Option<PathBuf>, String> {
+fn choose_file(owner: isize, filename: Option<&str>, pack: bool) -> Result<Option<PathBuf>, String> {
+    let save = filename.is_some();
     let mut file = vec![0u16; 32768];
-    if save {
-        let name: Vec<u16> = "SnapInk.png".encode_utf16().collect();
+    if let Some(filename) = filename {
+        let name: Vec<u16> = filename.encode_utf16().collect();
         file[..name.len()].copy_from_slice(&name);
     }
     let mut spec = OPENFILENAMEW {

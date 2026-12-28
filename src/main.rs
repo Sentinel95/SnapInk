@@ -695,36 +695,13 @@ impl App {
                     {
                         self.type_text(None)
                     }
-                    if self.doc.is_some() {
+                    if self.doc.is_some() && self.dashboard.shown {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if self.dashboard.shown {
-                                if primary(ui, "Back to editor", vec2(130., 33.))
-                                    .on_hover_text("Resume the current edit   Esc")
-                                    .clicked()
-                                {
-                                    self.dashboard.close();
-                                }
-                                return;
-                            }
-                            if primary(ui, "Save PNG", vec2(94., 33.))
-                                .on_hover_text(platform_hint!("Save as   Ctrl+S"))
+                            if primary(ui, "Back to editor", vec2(130., 33.))
+                                .on_hover_text("Resume the current edit   Esc")
                                 .clicked()
                             {
-                                self.choose(true)
-                            }
-                            if ui
-                                .button("Copy")
-                                .on_hover_text(platform_hint!("Copy image   Ctrl+C"))
-                                .clicked()
-                            {
-                                self.copy()
-                            }
-                            if ui
-                                .button("OCR")
-                                .on_hover_text(platform_hint!("Extract text   Ctrl+R"))
-                                .clicked()
-                            {
-                                self.recognize(ui.ctx())
+                                self.dashboard.close();
                             }
                         });
                     }
@@ -836,13 +813,35 @@ impl App {
                     } else {
                         &hints
                     };
-                    let width = (ui.available_width() - 175.).max(100.);
+                    let editing = self.doc.is_some() && !self.dashboard.shown;
+                    let width = (ui.available_width() - if editing { 435. } else { 175. }).max(100.);
                     ui.allocate_ui(vec2(width, 28.), |ui| {
                         ui.add(Label::new(RichText::new(info).size(13.).weak()).truncate())
                             .on_hover_text(info);
                     });
                     if self.doc.is_some() && !self.dashboard.shown {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if primary(ui, "Save PNG", vec2(94., 33.))
+                                .on_hover_text(platform_hint!("Save as   Ctrl+S"))
+                                .clicked()
+                            {
+                                self.choose(true)
+                            }
+                            if ui
+                                .button("Copy")
+                                .on_hover_text(platform_hint!("Copy image   Ctrl+C"))
+                                .clicked()
+                            {
+                                self.copy()
+                            }
+                            if ui
+                                .button("OCR")
+                                .on_hover_text(platform_hint!("Extract text   Ctrl+R"))
+                                .clicked()
+                            {
+                                self.recognize(ui.ctx())
+                            }
+                            ui.separator();
                             if quiet(ui, "Fit").clicked() {
                                 self.fit()
                             }

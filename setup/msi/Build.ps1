@@ -2,8 +2,8 @@ param(
     [switch]$OfflineLink,
     [string]$Wix = "$env:WIX\bin",
     [string]$Out = "$PSScriptRoot\..\..\target\msi",
-    [string]$Version = '0.9.3',
-    [string]$ProductCode = '17373A69-BF91-458A-B280-A1492942462B'
+    [string]$Version = '0.9.6',
+    [string]$ProductCode = 'FAAD10E3-A435-46EC-B15A-FB88171F46CF'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -67,6 +67,8 @@ function New-SnapInkPanel([string]$Name,[int]$Width,[int]$Height,[int]$Size,[int
 }
 New-SnapInkPanel side 493 312 96 33 69
 New-SnapInkPanel banner 493 58 40 434 9
+& rustc --edition 2024 --crate-type cdylib -C panic=abort -C opt-level=s -C target-feature=+crt-static --target x86_64-pc-windows-msvc "$PSScriptRoot\close.rs" -o "$Out\CloseSnapInk.dll"
+if($LASTEXITCODE){throw 'Failed to build the installer shutdown action'}
 $obj="$Out\SnapInk.wixobj"
 $msi="$Out\SnapInk-v$Version-Setup-x64.msi"
 & "$Wix\candle.exe" -nologo -arch x64 "-dProject=$Project" "-dAssets=$Out" "-dEditorExe=$exe" "-dVersion=$Version" "-dProductCode=$ProductCode" -out $obj "$PSScriptRoot\SnapInk.wxs"
