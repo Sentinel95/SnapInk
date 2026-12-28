@@ -127,6 +127,41 @@ static void checkMacScreens(NSWindow *window) {
     printf("Checked initial frame on all %lu available display modes and four Neo presets.\n",(unsigned long)count);
 }
 
+static void probeVision(uint8_t *pixels, unsigned width, unsigned height) {
+    CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();
+    CGDataProviderRef p=CGDataProviderCreateWithData(NULL,pixels,(size_t)width*height*4,NULL);
+    CGImageRef frame=CGImageCreate(width,height,8,32,width*4,rgb,kCGImageAlphaNoneSkipLast|kCGBitmapByteOrder32Big,p,NULL,false,kCGRenderingIntentDefault);
+    CGColorSpaceRelease(rgb);
+    CGDataProviderRelease(p);
+    for (NSUInteger revision=1;revision<=VNRecognizeTextRequest.currentRevision;revision++) {
+        for (int option=0;option<6;option++) {
+            @autoreleasepool {
+                VNRecognizeTextRequest *r = [VNRecognizeTextRequest new];
+                r.revision=revision;
+                r.recognitionLevel=(option==4 || option==5) ? VNRequestTextRecognitionLevelFast : VNRequestTextRecognitionLevelAccurate;
+                r.usesLanguageCorrection=NO;
+                if (option==0) r.automaticallyDetectsLanguage=YES;
+                if (option==1 || option==3 || option==5) r.recognitionLanguages=@[@"en-US"];
+                if (option==2) r.recognitionLanguages=@[@"zh-Hans",@"en-US"];
+                if (@available(macOS 14.0,*)) {
+                    if (option==3 || option==5) {
+                        NSDictionary *devices=[r supportedComputeStageDevicesAndReturnError:NULL];
+                        for (NSString *stage in devices)
+                            for (id device in devices[stage])
+                                if ([device isKindOfClass:NSClassFromString(@"MLCPUComputeDevice")])
+                                    [r setComputeDevice:device forComputeStage:stage];
+                    }
+                }
+                VNImageRequestHandler *h=[[VNImageRequestHandler alloc] initWithCGImage:frame options:@{}];
+                NSError *error=nil;
+                BOOL ok=[h performRequests:@[r] error:&error];
+                NSLog(@"Vision test revision=%lu option=%d returned=%d results=%lu error=%@",(unsigned long)revision,option,ok,(unsigned long)r.results.count,error);
+            }
+        }
+    }
+    CGImageRelease(frame);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -194,6 +229,7 @@ int main(void) {
         }
         assert(!si_ocr(pixels,width,height,-1));
         char *json=si_ocr(pixels,width,height,0);
+        if (!json) probeVision(pixels,width,height);
         assert(json);
         NSArray *regions=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:NULL];
         assert(regions.count && [regions[0] count]==5);
