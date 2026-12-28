@@ -7,8 +7,8 @@ Capture a region or window, annotate the screenshot, and copy text with on-devic
 | Download | What you need |
 | --- | --- |
 | [SnapInk v0.9.9 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-Setup-x64.msi) | 29.08 MB MSI. Includes the translation engine and Chinese OCR. |
+| [SnapInk v0.9.9 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-macOS-arm64.dmg) | macOS 13 deployment target. Tested on macOS 15.8.3. [See compatibility notes](#apple-silicon-macs-099). |
 | [Optional offline translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) | 1.13 GB from [Tencent on Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF). Keep the file on a local drive, then choose **Dashboard → Languages → Select pack**. |
-| [SnapInk v0.6.1 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) | Previous Mac release. See [the Mac build instructions](#test-and-build-on-a-mac) for 0.9.9. |
 
 Already using the Hy-MT2 pack? Keep your existing file. SnapInk reads it in place. [See setup and verification instructions](#optional-ai-translation-pack).
 
@@ -70,7 +70,15 @@ Choose **OCR** or press **Ctrl+R**. Correct the extracted text if needed, select
 
 ## Apple silicon Macs (0.9.9)
 
-SnapInk targets **macOS 13 Ventura or later on Apple silicon**.
+SnapInk targets **macOS 13 Ventura or later on Apple silicon**. All 105 automated tests passed on macOS 15.8.3 on Apple silicon. Apple Vision returned an OCR error in a separate test on a hosted macOS 27.0.1 runner. OCR on macOS 27 and physical MacBook Neo hardware still needs verification.
+
+[Mac source for this build](https://github.com/Sentinel95/SnapInk/tree/68149b71d2504d0fe90f8f9cdfb291215b01d12b) · [Tests and DMG verification](https://github.com/Sentinel95/SnapInk/actions/runs/52362922233)
+
+SHA-256 for `SnapInk-v0.9.9-macOS-arm64.dmg`
+
+```text
+1a6a5534df6527831bd1b911fd5cc780d5dc58b5b9ea27e0d90b14668c26e554
+```
 
 Use **Control+Shift+4** for a screenshot or **Control+Shift+5** to copy text. Paste with **Command+V**. Set the OCR language in Settings or the menu bar. Apple Vision reads the text locally, including Chinese. Available languages depend on your version of macOS. **Command+C** copies selected OCR text, or the image when no text is selected. Closing the window keeps captures in Dashboard without reopening the editor.
 
@@ -78,7 +86,7 @@ Press **T** to add or edit text and **V** to move annotations by dragging anywhe
 
 Capture, OCR and basic Chinese-to-English dictionary previews work without a model. For multilingual image translation and translation of extracted text, use the same [optional Hy-MT2 file](#optional-ai-translation-pack) as Windows. Keep it outside the app on a local drive and select it in **Dashboard → Languages → Select pack**. SnapInk remembers the path. Zoom, pan, copy or save either image. Copy and Save use the full resolution.
 
-Open the DMG and drag SnapInk into Applications. This build is ad hoc signed and has no Apple Developer ID or notarization. macOS may block it on first launch.
+Quit any running copy of SnapInk, open the DMG and drag SnapInk into Applications. Grant Screen Recording access when prompted. This build is ad hoc signed and has no Apple Developer ID or notarization. macOS may block it on first launch.
 
 ## Test and build on a Mac
 
@@ -88,7 +96,7 @@ Open the DMG and drag SnapInk into Applications. This build is ad hoc signed and
 
 Set `SNAPINK_TEST_MODEL` to the absolute path of the optional GGUF file to include the seven model tests in a local build. The GitHub Actions runner checks the model checksum, runs these tests and checks the real pasteboard. The disk image includes the CPU helper and excludes the model.
 
-The display suite covers the four MacBook Neo scaling presets, MacBook Air and Pro sizes, iMac, Studio Display, Pro Display XDR, and landscape, ultrawide and portrait monitors. It simulates 1× and 2× layouts. AppKit also checks the window against every mode listed by the test Mac. [Review the test sizes](src/display_tests.rs).
+The display suite covers the four MacBook Neo scaling presets, MacBook Air and Pro sizes, iMac, Studio Display, Pro Display XDR, and landscape, ultrawide and portrait monitors. It checks Dashboard and the editor at three window sizes for each of 73 display configurations (41 at 2× and 32 at 1×). The resulting 438 layout checks cover button placement. The suite also checks the position of Chinese text on 73 full-size images and tests zoom, pan, PNG export and offline translation at all four Neo sizes. AppKit checks initial window placement for every display mode reported by the test Mac without switching resolutions. These are simulations and geometry checks. They do not replace physical display tests. [Review the test sizes](src/display_tests.rs).
 
 Read [the Mac guide](macos/ReadMe.txt) for shortcuts, screen recording access and menu bar behavior. Use the [manual checklist](macos/Checks.md) to verify captures and sign-in on the target computer.
 
