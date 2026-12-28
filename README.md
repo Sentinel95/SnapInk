@@ -7,7 +7,7 @@ Capture a region or window, annotate the screenshot, and copy text with on-devic
 | Download | What you need |
 | --- | --- |
 | [SnapInk v0.9.9 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-Setup-x64.msi) | 29.08 MB MSI. Includes the translation engine and Chinese OCR. |
-| [SnapInk v0.9.9 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-macOS-arm64.dmg) | macOS 13 deployment target. Tested on macOS 15.8.3. [See compatibility notes](#apple-silicon-macs-099). |
+| [SnapInk v0.9.9 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-macOS-arm64.dmg) | macOS 13 deployment target. Tested on macOS 15.8.3 and 26.7.3. [See compatibility notes](#apple-silicon-macs-099). |
 | [Optional offline translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) | 1.13 GB from [Tencent on Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF). Keep the file on a local drive, then choose **Dashboard → Languages → Select pack**. |
 
 Already using the Hy-MT2 pack? Keep your existing file. SnapInk reads it in place. [See setup and verification instructions](#optional-ai-translation-pack).
@@ -70,7 +70,7 @@ Choose **OCR** or press **Ctrl+R**. Correct the extracted text if needed, select
 
 ## Apple silicon Macs (0.9.9)
 
-SnapInk targets **macOS 13 Ventura or later on Apple silicon**. All 105 automated tests passed on macOS 15.8.3 on Apple silicon. Apple Vision returned an OCR error in a separate test on a hosted macOS 27.0.1 runner. OCR on macOS 27 and physical MacBook Neo hardware still needs verification.
+SnapInk targets **macOS 13 Ventura or later on Apple silicon**. The published build passed all 105 tests on macOS 15.8.3. [A second build on macOS 26.7.3](https://github.com/Sentinel95/SnapInk/actions/runs/52371603184/job/161988985881) used the same app code and passed 106 tests, including an additional check for small displays. Both runs verified a mounted DMG. Apple Vision returned an [OCR error on a hosted macOS 27.0.1 runner](https://github.com/Sentinel95/SnapInk/actions/runs/52367149550/job/161982789659). OCR on macOS 27 and physical MacBook Neo hardware still needs verification.
 
 [Mac source for this build](https://github.com/Sentinel95/SnapInk/tree/68149b71d2504d0fe90f8f9cdfb291215b01d12b) · [Tests and DMG verification](https://github.com/Sentinel95/SnapInk/actions/runs/52362922233)
 
@@ -97,6 +97,14 @@ Quit any running copy of SnapInk, open the DMG and drag SnapInk into Application
 Set `SNAPINK_TEST_MODEL` to the absolute path of the optional GGUF file to include the seven model tests in a local build. The GitHub Actions runner checks the model checksum, runs these tests and checks the real pasteboard. The disk image includes the CPU helper and excludes the model.
 
 The display suite covers the four MacBook Neo scaling presets, MacBook Air and Pro sizes, iMac, Studio Display, Pro Display XDR, and landscape, ultrawide and portrait monitors. It checks Dashboard and the editor at three window sizes for each of 73 display configurations (41 at 2× and 32 at 1×). The resulting 438 layout checks cover button placement. The suite also checks the position of Chinese text on 73 full-size images and tests zoom, pan, PNG export and offline translation at all four Neo sizes. AppKit checks initial window placement for every display mode reported by the test Mac without switching resolutions. These are simulations and geometry checks. They do not replace physical display tests. [Review the test sizes](src/display_tests.rs).
+
+[The separate macOS 26.7.3 run](https://github.com/Sentinel95/SnapInk/actions/runs/52371519758/job/161988692753) passed all 16 display and editor tests, including five additional small monitor modes. SnapInk needs at least **790 × 490 points** of content space, plus the title bar. On a 640 × 480 desktop the window cannot fit. The test checks the minimum window in that case.
+
+To repeat just the layout and MacBook Neo interaction checks on an Apple silicon Mac, run the following from the project directory. These tests use synthetic images and do not need a translation pack.
+
+```sh
+cargo test --locked --bin SnapInk -- mac_display_layout_ macbook_neo_retina_drag_zoom_and_png --test-threads=1
+```
 
 Read [the Mac guide](macos/ReadMe.txt) for shortcuts, screen recording access and menu bar behavior. Use the [manual checklist](macos/Checks.md) to verify captures and sign-in on the target computer.
 
