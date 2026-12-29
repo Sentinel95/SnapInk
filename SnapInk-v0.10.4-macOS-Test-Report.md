@@ -24,7 +24,7 @@ The AppKit tests sent drag, clipping, cancellation and stale release events to l
 
 ## Package
 
-`SnapInk-v0.10.4-macOS-arm64.dmg` · 9,579,196 bytes · [CI archive](https://github.com/Sentinel95/SnapInk/actions/runs/52591206609/artifacts/18176088255) (requires GitHub sign-in and expires).
+`SnapInk-v0.10.4-macOS-arm64.dmg` · 9,579,196 bytes · [Download DMG](https://github.com/Sentinel95/SnapInk/releases/download/v0.10.4/SnapInk-v0.10.4-macOS-arm64.dmg).
 
 SHA-256 of the DMG
 
