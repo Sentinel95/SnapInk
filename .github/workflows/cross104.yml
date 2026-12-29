@@ -1,0 +1,29 @@
+name: Mac 0.10.4 independent build
+on:
+  push:
+    branches: [build/mac104-cross]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      SNAPINK_TEST_PASTEBOARD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test on the host, then cross-build Apple silicon only
+        run: |
+          sw_vers
+          export RUSTUP_TOOLCHAIN=1.101.0-x86_64-apple-darwin
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --target aarch64-apple-darwin
+          python3 macos/cross104.py
+          bash macos/build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SnapInk-0.10.4-macOS-arm64-cross
+          path: dist/SnapInk-*-macOS-arm64.dmg
+          if-no-files-found: error
