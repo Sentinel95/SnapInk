@@ -2,6 +2,12 @@
 
 Capture a region or window, annotate the screenshot, and copy text with on-device OCR. On Windows and Apple silicon Macs, SnapInk can translate text directly on the image. Switch between the original and translated previews or copy the translated image. Screenshots and recognized text stay on your device.
 
+## Apple silicon test build · 0.10.4
+
+[Read the macOS test report](SnapInk-v0.10.4-macOS-Test-Report.md) for the verified DMG, checksum and compatibility details. Both Apple silicon runs passed on macOS 15.8.3 and 26.7.3. The supported range remains 13 through 26.
+
+**Set area** immediately takes a screenshot. Hold **Option** and drag to pan in Edit capture, then scroll to zoom from 25% to 1600% without releasing the mouse. The menu bar shows the installed version and offers optional GitHub update checks under Settings.
+
 ## Downloads
 
 | Download | What you need |
