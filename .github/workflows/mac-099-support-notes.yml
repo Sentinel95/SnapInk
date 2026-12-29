@@ -1,0 +1,53 @@
+name: Clarify the Mac support range on release v0.9.9
+on:
+  push:
+    branches: [build/mac-099-support-notes]
+permissions:
+  contents: write
+jobs:
+  notes:
+    if: github.repository == 'Sentinel95/SnapInk' && github.ref == 'refs/heads/build/mac-099-support-notes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Update only the Mac compatibility wording and verify the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json, subprocess
+          api="repos/Sentinel95/SnapInk/releases"
+          def gh(path, *args, data=None):
+              out=subprocess.run(["gh","api",path,*args],input=data,text=True,check=True,capture_output=True)
+              return json.loads(out.stdout)
+          def assets(r):
+              return sorted((a['name'],a['id'],a['size'],a.get('digest')) for a in r['assets'])
+          before=gh(api+"/tags/v0.9.9")
+          assert before['tag_name']=='v0.9.9' and not before['draft']
+          names={a['name'] for a in before['assets']}
+          assert {'SnapInk-v0.9.9-macOS-arm64.dmg','SnapInk-v0.9.9-Setup-x64.msi'} <= names
+          text=before['body']
+          assert text.startswith("## SnapInk 0.9.9 for Apple silicon")
+          assert "1a6a5534df6527831bd1b911fd5cc780d5dc58b5b9ea27e0d90b14668c26e554" in text
+          old="(Apple silicon, macOS 13 deployment target)."
+          new="(**Apple silicon only, macOS 13 Ventura through macOS 26 Tahoe**). Intel Macs are unsupported."
+          details="All 105 automated tests passed on macOS 15.8.3 on Apple silicon. Apple Vision returned an OCR error in a separate test on a hosted macOS 27.0.1 runner. OCR on macOS 27 and physical MacBook Neo hardware still needs verification."
+          updated=("**macOS 26 is the highest verified major version.** The published build passed 105 tests on macOS 15.8.3. The same app code passed [106 tests on macOS 26.7.3](https://github.com/Sentinel95/SnapInk/actions/runs/52371603184/job/161988985881). Versions 13 and 14 are within the target range but were not tested for this release.\n\n"
+                   "**macOS 27 and later are outside the supported range.** Apple Vision failed to read text on a [hosted Mac running 27.0.1](https://github.com/Sentinel95/SnapInk/actions/runs/52367149550/job/161982789659). This may affect Capture + OCR and image translation. We have not confirmed the issue on physical Macs. See the [compatibility table](https://github.com/Sentinel95/SnapInk#apple-silicon-macs-099) for details.")
+          if new not in text:
+              assert text.count(old)==1 and text.count(details)==1
+              body=text.replace(old,new,1).replace(details,updated,1)
+              path=api+"/"+str(before["id"])
+              assert gh(path)['updated_at']==before['updated_at']
+              gh(path,"--method","PATCH","--input","-",data=json.dumps({"body":body}))
+          else:
+              body=text
+          after=gh(api+"/tags/v0.9.9")
+          assert after["body"]==body and updated in body and new in body
+          assert assets(before)==assets(after)
+          for key in ("id","name","tag_name","target_commitish","draft","prerelease"):
+              assert before[key]==after[key]
+          print("Verified Mac support range, test references and OCR caveat on",after["html_url"])
+          print("Unchanged release assets:",assets(after))
+          PY
