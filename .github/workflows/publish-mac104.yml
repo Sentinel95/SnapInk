@@ -1,0 +1,50 @@
+name: Publish verified SnapInk 0.10.4 for Mac
+on:
+  push:
+    branches: [build/publish-mac-0104]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Sentinel95/SnapInk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verify the original arm64 artifact and publish the Mac release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Sentinel95/SnapInk
+        run: |
+          set -euo pipefail
+          target=f3b19bf3e8c2ccd25b526d86ec22992d61f174b5
+          dmg=SnapInk-v0.10.4-macOS-arm64.dmg
+          api=repos/Sentinel95/SnapInk
+          test "$(gh api "$api/commits/macos%2Fapple-silicon" --jq .sha)" = "$target"
+          test "$(gh api "$api/actions/runs/52591206609" --jq .conclusion)" = success
+          gh api "$api/actions/artifacts/18176088255/zip" > build.zip
+          echo "56c86b8f076a107d881c7e59c0f58e9103f4700217f658e8f1bc0b2ed59e296b  build.zip" | sha256sum -c -
+          unzip -p build.zip "$dmg" > "$dmg"
+          echo "a43c837c8567dd114828e5dc0ddf5f90c814a14d4c55e353f369f0743f97be85  $dmg" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          ## Apple silicon · macOS 13 through 26
+
+          - Set area saves the rectangle and captures it immediately. Hidden captures go to the clipboard and Dashboard without opening the editor.
+          - Hold Option while dragging to pan. Scroll during a drag to zoom from 25% to 1600% without resetting the view.
+          - See the version in the menu bar and mounted disk image. Use Settings in the menu bar to check for updates or opt into automatic alerts. Downloads remain manual.
+
+          Quit SnapInk, open the DMG, drag SnapInk to Applications and reopen it. Grant Screen Recording permission if prompted. The app is ad hoc signed and has no Apple notarization. Intel Macs and macOS 27 or later are unsupported.
+
+          OCR and translation run locally. Keep your existing model or [download the optional translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true).
+
+          All 116 Rust tests passed on both macOS 15.8.3 and 26.7.3. Versions 13 and 14 were not tested. [Full report](https://github.com/Sentinel95/SnapInk/blob/v0.10.4/SnapInk-v0.10.4-macOS-Test-Report.md)
+
+          SHA-256 of the DMG is `a43c837c8567dd114828e5dc0ddf5f90c814a14d4c55e353f369f0743f97be85`.
+
+          [Windows 11 x64 installer (v0.9.9)](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-Setup-x64.msi) remains available.
+          NOTES
+          gh release create v0.10.4 "$dmg" SHA256SUMS.txt --target "$target" --title "SnapInk v0.10.4 for macOS · Apple silicon" --notes-file notes.md --draft
+          gh release edit v0.10.4 --draft=false --latest
+          curl -fsSL --retry 4 --retry-all-errors "https://github.com/Sentinel95/SnapInk/releases/download/v0.10.4/$dmg" -o public.dmg
+          cmp "$dmg" public.dmg
