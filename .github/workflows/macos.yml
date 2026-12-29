@@ -45,3 +45,22 @@ jobs:
           name: SnapInk-${{ matrix.os }}-arm64
           path: dist/SnapInk-*-macOS-arm64.dmg
           if-no-files-found: error
+
+  appkit:
+    name: Independent AppKit checks (no packaging)
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check capture and menu responders without a screenshot
+        run: |
+          sw_vers
+          export MACOSX_DEPLOYMENT_TARGET=13.0
+          xcrun clang -arch arm64 -fobjc-arc -fblocks -fsyntax-only macos/Bridge.m
+          xcrun clang -fobjc-arc -fblocks -Werror=unguarded-availability-new -Werror=objc-method-access macos/Tests.m \
+            -framework AppKit -framework Vision -framework UniformTypeIdentifiers -framework Carbon -framework CoreGraphics -framework CoreText -o "$RUNNER_TEMP/NativeTests"
+          "$RUNNER_TEMP/NativeTests"
