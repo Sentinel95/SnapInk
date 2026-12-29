@@ -7,7 +7,7 @@ Capture a region or window, annotate the screenshot, and copy text with on-devic
 | Download | What you need |
 | --- | --- |
 | [SnapInk v0.9.9 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-Setup-x64.msi) | 29.08 MB MSI. Includes the translation engine and Chinese OCR. |
-| [SnapInk v0.9.9 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-macOS-arm64.dmg) | macOS 13 deployment target. Tested on macOS 15.8.3 and 26.7.3. [See compatibility notes](#apple-silicon-macs-099). |
+| [SnapInk v0.9.9 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-macOS-arm64.dmg) | **macOS 13 through 26** on Apple silicon only. [Check your macOS version and OCR support](#apple-silicon-macs-099). |
 | [Optional offline translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) | 1.13 GB from [Tencent on Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF). Keep the file on a local drive, then choose **Dashboard → Languages → Select pack**. |
 
 Already using the Hy-MT2 pack? Keep your existing file. SnapInk reads it in place. [See setup and verification instructions](#optional-ai-translation-pack).
@@ -70,7 +70,18 @@ Choose **OCR** or press **Ctrl+R**. Correct the extracted text if needed, select
 
 ## Apple silicon Macs (0.9.9)
 
-SnapInk targets **macOS 13 Ventura or later on Apple silicon**. The published build passed all 105 tests on macOS 15.8.3. [A second build on macOS 26.7.3](https://github.com/Sentinel95/SnapInk/actions/runs/52371603184/job/161988985881) used the same app code and passed 106 tests, including an additional check for small displays. Both runs verified a mounted DMG. Apple Vision returned an [OCR error on a hosted macOS 27.0.1 runner](https://github.com/Sentinel95/SnapInk/actions/runs/52367149550/job/161982789659). OCR on macOS 27 and physical MacBook Neo hardware still needs verification.
+**SnapInk 0.9.9 supports Apple silicon Macs running macOS 13 Ventura through macOS 26 Tahoe.** Intel Macs are unsupported. macOS 26 is the highest verified major version.
+
+| macOS version | Status for SnapInk 0.9.9 |
+| --- | --- |
+| 13 Ventura and 14 Sonoma | Within the target range. This release was not tested on these versions. |
+| 15 Sequoia | [105 tests passed on 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/52362922233/job/161968464941). |
+| 26 Tahoe | [106 tests passed on 26.7.3](https://github.com/Sentinel95/SnapInk/actions/runs/52371603184/job/161988985881), including an extra check for small displays. |
+| 27 and later | Outside the supported range. OCR may fail on macOS 27. |
+
+**What happened on macOS 27?** Apple Vision failed to read a simple English image on a [hosted Mac running 27.0.1](https://github.com/Sentinel95/SnapInk/actions/runs/52367149550/job/161982789659), even after a CPU retry. This can prevent **Capture + OCR** from copying text and block image translation. We have not confirmed the issue on physical Macs. The app does not enforce an upper version limit.
+
+The published DMG was built on macOS 15.8.3. Both successful runs used the same app code and verified the mounted disk image. The MacBook Neo display tests used simulated sizes.
 
 [Mac source for this build](https://github.com/Sentinel95/SnapInk/tree/68149b71d2504d0fe90f8f9cdfb291215b01d12b) · [Tests and DMG verification](https://github.com/Sentinel95/SnapInk/actions/runs/52362922233)
 

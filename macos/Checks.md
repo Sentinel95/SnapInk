@@ -1,5 +1,7 @@
 # SnapInk desktop checks for macOS
 
+SnapInk 0.9.9 supports [macOS 13 through 26 on Apple silicon](../README.md#apple-silicon-macs-099). Record the Mac model and exact macOS version with each result. Keep any macOS 27 compatibility checks separate from the supported results.
+
 Run these on an Apple silicon Mac after the automated checks pass. Use a test screenshot with no personal information. Save any clipboard contents you need first.
 
 1. Launch the app from Applications. Check its icon in the menu bar. In Settings, confirm free capture and OCR direct copy. Press Control+Shift+4. Allow screen recording if prompted and reopen SnapInk. Cancel one selection with Escape and confirm history stays unchanged.

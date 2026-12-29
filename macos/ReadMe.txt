@@ -1,5 +1,14 @@
 SnapInk 0.9.9 for Apple silicon
-Target system: macOS 13 Ventura or newer, running natively on an Apple silicon Mac.
+
+Compatibility
+SnapInk 0.9.9 supports macOS 13 Ventura through macOS 26 Tahoe on Apple silicon.
+Intel Macs are unsupported. macOS 26 is the highest verified major version.
+Automated tests passed on macOS 15.8.3 and 26.7.3. Versions 13 and 14 are
+within the target range but were not tested for this release.
+
+macOS 27 and later are outside the supported range. On a hosted Mac running
+27.0.1, Apple Vision failed to read text. This can affect Capture + OCR and
+image translation. We have not confirmed the issue on physical Macs.
 
 Drag SnapInk into Applications. Launch it there before turning on start at login.
 The local build is ad hoc signed. It has no Apple Developer ID or notarization.
