@@ -673,6 +673,51 @@ pub mod capture {
         }
     }
     #[test]
+    fn set_area_outputs_one_fixed_screenshot_without_ocr() {
+        for (background, setting, should_copy) in [
+            (false, Output::Preview, false),
+            (false, Output::Clipboard, true),
+            (true, Output::Preview, true),
+            (true, Output::Clipboard, true),
+        ] {
+            let (tx, rx) = mpsc::channel();
+            let ch = Channel { tx, ctx: Context::default() };
+            let recent = Recent::default();
+            let prefs = Prefs {
+                mode: Mode::Fixed,
+                fixed: Some(Area { x: -220, y: 100, w: 200, h: 60 }),
+                output: [setting, Output::Preview],
+                ..Default::default()
+            };
+            // 2x Retina pixels for a 200 by 60 point selection.
+            let crop = RgbaImage::from_pixel(400, 120, image::Rgba([33, 11, 21, 255]));
+            let mut copied = false;
+            deliver(&ch, &recent, prefs, crop.clone(), false, background, |content| {
+                let output::Content::Image(pixels) = content else { panic!("unexpected OCR") };
+                assert_eq!(pixels, &crop);
+                copied = true;
+                Ok(())
+            });
+            assert_eq!(copied, should_copy);
+            let shots = recent.snapshot();
+            assert_eq!(shots.len(), 1);
+            assert_eq!(shots[0].mode, Mode::Fixed);
+            assert!(!shots[0].ocr);
+            assert_eq!(*shots[0].image, crop);
+            assert!(matches!(rx.try_recv().unwrap(), Event::Recent { background: bg, .. } if bg == background));
+            match rx.try_recv().unwrap() {
+                Event::Copied("Image copied") => assert!(should_copy),
+                Event::Image(image, false) => {
+                    assert!(!should_copy);
+                    assert_eq!(*image, crop);
+                }
+                _ => panic!("wrong Set area output"),
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
     fn hidden_capture_keeps_original_and_skips_preview() {
         for read in [false, true] {
             let (tx, rx) = mpsc::channel();

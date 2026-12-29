@@ -167,6 +167,11 @@ int main(void) {
         other[@"assets"]=@[@{@"name":@"SnapInk-v0.10.12-Setup-x64.msi",@"state":@"uploaded"}];
         assert([newestMacRelease(@[other],@"0.10.4") isEqual:@"0.10.4"]);
         assert(!newestMacRelease(@{},@"0.10.4"));
+        assert(!newestMacRelease(@[@{}],@"0.10.4"));
+        other=[release mutableCopy];
+        other[@"prerelease"]=@YES;
+        assert([newestMacRelease(@[other],@"0.10.4") isEqual:@"0.10.4"]);
+        assert([newestMacRelease(@[],@"0.10.4") isEqual:@"0.10.4"]);
         NSMenu *settings=[statusItem.menu itemWithTitle:@"Settings"].submenu;
         assert([[[settings itemWithTitle:@"Capture mode"].submenu itemWithTitle:@"Fixed region"] state]==NSControlStateValueOn);
         assert([[[settings itemWithTitle:@"Capture + OCR (editor open)"].submenu itemWithTag:23] state]==NSControlStateValueOn);

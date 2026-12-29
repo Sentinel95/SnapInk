@@ -6,7 +6,9 @@ static NSString *newestMacRelease(id releases, NSString *current) {
     if (![releases isKindOfClass:NSArray.class]) return nil;
     NSString *best=current;
     for (id r in releases) {
-        if (![r isKindOfClass:NSDictionary.class] || ![r[@"draft"] isEqual:@NO] ||
+        if (![r isKindOfClass:NSDictionary.class] || ![r[@"tag_name"] isKindOfClass:NSString.class] ||
+            ![r[@"assets"] isKindOfClass:NSArray.class]) return nil;
+        if (![r[@"draft"] isEqual:@NO] ||
             ![r[@"prerelease"] isEqual:@NO] || ![r[@"assets"] isKindOfClass:NSArray.class]) continue;
         NSString *tag=r[@"tag_name"];
         if (![tag isKindOfClass:NSString.class] || tag.length>32 ||
@@ -47,6 +49,12 @@ static void checkUpdates(BOOL manual) {
                 [NSString stringWithFormat:@"SnapInk v%@ is up to date.",installedVersion()];
             if (newer && alertsOn()) [defaults setObject:best forKey:@"LastMacAlert"];
             si_feedback(message.UTF8String);
+            if (!requested) {
+                // Background checks must never interrupt a drag or steal focus.
+                statusItem.button.image=[NSImage imageWithSystemSymbolName:@"arrow.down.circle.fill" accessibilityDescription:message];
+                return;
+            }
+            statusItem.button.image=[NSImage imageWithSystemSymbolName:@"viewfinder" accessibilityDescription:@"SnapInk"];
             NSAlert *alert=[NSAlert new];
             alert.messageText=message;
             if (newer) [alert addButtonWithTitle:@"View release"];
@@ -62,7 +70,7 @@ static void checkUpdates(BOOL manual) {
 static void scheduleUpdates(void) {
     [updateTimer invalidate];
     updateTimer=nil;
-    if (!alertsOn()) return;
+    if (!alertsOn()) { statusItem.button.image=[NSImage imageWithSystemSymbolName:@"viewfinder" accessibilityDescription:@"SnapInk"]; return; }
     updateTimer=[NSTimer scheduledTimerWithTimeInterval:900 repeats:YES block:^(NSTimer *timer){checkUpdates(NO);}];
     checkUpdates(NO);
 }

@@ -366,7 +366,9 @@ void si_install(void *view,bool quiet) {
     EventTypeSpec spec={kEventClassKeyboard,kEventHotKeyPressed};
     InstallApplicationEventHandler(hotKey,1,&spec,NULL,&hotHandler);
     if(quiet) si_hide();
+#ifndef SNAPINK_TEST_CAPTURE
     scheduleUpdates();
+#endif
 }
 void si_stop(void) {
     [updateTimer invalidate]; updateTimer=nil;

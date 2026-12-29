@@ -3,8 +3,7 @@ SnapInk 0.10.4 for Apple silicon
 Compatibility
 SnapInk 0.10.4 supports macOS 13 Ventura through macOS 26 Tahoe on Apple silicon.
 Intel Macs are unsupported. macOS 26 is the highest verified major version.
-Versions 13 and 14 are
-within the target range but were not tested for this release.
+Versions 13 and 14 are targeted but untested.
 
 macOS 27 and later are outside the supported range. On a hosted Mac running
 27.0.1, Apple Vision failed to read text. This can affect Capture + OCR and
@@ -74,4 +73,6 @@ of the fitted view, even during a drag. Fit resets the view.
 The menu bar shows the installed version. In its Settings submenu, Check for
 updates queries GitHub for a stable Apple silicon DMG. Notify me of updates
 is optional and checks at launch and every 15 minutes. Downloads are manual.
+A down arrow in the menu bar indicates an available update. Choose Check for
+updates to view its release page.
 No screenshots, recognized text or translations are sent in these checks.
