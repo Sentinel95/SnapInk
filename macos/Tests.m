@@ -1,4 +1,8 @@
 // Runs in a separate test process with a real AppKit run loop and a private pasteboard.
+#import <AppKit/AppKit.h>
+#include <stdbool.h>
+#define SNAPINK_TEST_CAPTURE 1
+static void testCapture(NSArray<NSString *> *,bool,bool);
 #import "Bridge.m"
 #include <assert.h>
 static int lastAction = -1;
@@ -38,9 +42,22 @@ static NSEvent *pointerEvent(NSWindow *panel,NSEventType type,CGFloat x,CGFloat 
     return [NSEvent mouseEventWithType:type location:NSMakePoint(x,y) modifierFlags:0
         timestamp:0 windowNumber:panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
 }
+static int captures;
+static void testCapture(NSArray<NSString *> *options,bool read,bool bg) {
+    assert(!read && bg && !panels && busy);
+    NSString *expected=[NSString stringWithFormat:@"-R%d,%d,%d,%d",(int)savedArea.origin.x,(int)savedArea.origin.y,(int)savedArea.size.width,(int)savedArea.size.height];
+    assert(options.count==1 && [options.firstObject isEqual:expected]);
+    captures++;
+}
+static void awaitCapture(int count) {
+    NSDate *limit=[NSDate dateWithTimeIntervalSinceNow:2];
+    while(busy && limit.timeIntervalSinceNow>0)
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    assert(!busy && captures==count);
+}
 static void checkFixedSelection(void) {
     // Call only this view's local responders. Never show the panel, enqueue
-    // system events or start a screenshot. Operation 2 updates the region only.
+    // system events or start a screenshot. Intercept only the final screencapture call.
     SnapPanel *panel=[[SnapPanel alloc] initWithContentRect:NSMakeRect(40,80,360,220)
         styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
@@ -57,6 +74,7 @@ static void checkFixedSelection(void) {
     assert(NSEqualRects(selection.box,NSMakeRect(70,40,250,140)));
     [selection mouseUp:pointerEvent(panel,NSEventTypeLeftMouseUp,70,40)];
     assert(savedCount==1 && NSEqualRects(savedArea,NSMakeRect(x+70,top-180,250,140)));
+    awaitCapture(1);
     assert(!busy && !panels && !panel.visible && si_hidden());
 
     panels=[NSMutableArray arrayWithObject:panel];
@@ -66,6 +84,7 @@ static void checkFixedSelection(void) {
     assert(NSEqualRects(selection.box,NSMakeRect(0,50,250,170)));
     [selection mouseUp:pointerEvent(panel,NSEventTypeLeftMouseUp,-80,350)];
     assert(savedCount==2 && NSEqualRects(savedArea,NSMakeRect(x,top-220,250,170)));
+    awaitCapture(2);
     assert(!busy && !panels && !panel.visible && si_hidden());
 
     panels=[NSMutableArray arrayWithObject:panel];
@@ -138,6 +157,16 @@ int main(void) {
         si_install((__bridge void *)w.contentView,false);
         si_menu(1,true,false,false,"Ctrl + Shift + 4","Ctrl + Shift + 5",0);
         assert(statusItem && statusItem.menu && statusItem.button.image);
+        NSMenuItem *header=[statusItem.menu itemAtIndex:0];
+        assert(!header.enabled && [header.title isEqual:@"SnapInk v0.10.4"]);
+        NSDictionary *release=@{@"draft":@NO,@"prerelease":@NO,@"tag_name":@"v0.10.12",
+            @"assets":@[@{@"state":@"uploaded",@"name":@"SnapInk-v0.10.12-macOS-arm64.dmg"}]};
+        assert([newestMacRelease(@[release],@"0.10.4") isEqual:@"0.10.12"]);
+        assert([newestMacRelease(@[release],@"0.11.0") isEqual:@"0.11.0"]);
+        NSMutableDictionary *other=[release mutableCopy];
+        other[@"assets"]=@[@{@"name":@"SnapInk-v0.10.12-Setup-x64.msi",@"state":@"uploaded"}];
+        assert([newestMacRelease(@[other],@"0.10.4") isEqual:@"0.10.4"]);
+        assert(!newestMacRelease(@{},@"0.10.4"));
         NSMenu *settings=[statusItem.menu itemWithTitle:@"Settings"].submenu;
         assert([[[settings itemWithTitle:@"Capture mode"].submenu itemWithTitle:@"Fixed region"] state]==NSControlStateValueOn);
         assert([[[settings itemWithTitle:@"Capture + OCR (editor open)"].submenu itemWithTag:23] state]==NSControlStateValueOn);
@@ -159,7 +188,9 @@ int main(void) {
         assert(keys[1]==original && ids[1]==active);
         si_hide();
         assert(si_hidden() && !w.visible);
+        chooseItem([[settings itemWithTitle:@"Capture mode"].submenu itemWithTag:2],2);
         checkFixedSelection();
+        assert(captures==2);
         assert(simulateShortcut(old)==eventNotHandledErr);
         for (int action=0;action<2;action++) {
             lastAction=-1;
@@ -176,7 +207,7 @@ int main(void) {
         for(int i=0;i<4;i++) {
             chooseItem([[settings itemWithTitle:@"Capture mode"].submenu itemWithTag:10+i],10+i);
             for(int action=0;action<2;action++) {
-                chooseItem([statusItem.menu itemAtIndex:2+action],action);
+                chooseItem([statusItem.menu itemAtIndex:4+action],action);
                 assert(si_hidden() && !w.visible && NSApp.activationPolicy==NSApplicationActivationPolicyAccessory);
             }
         }

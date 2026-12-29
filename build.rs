@@ -63,6 +63,7 @@ fn main() {
     }
     if env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
         println!("cargo:rerun-if-changed=macos/Bridge.m");
+        println!("cargo:rerun-if-changed=macos/Updates.h");
         let obj = out.join("Bridge.o");
         assert!(
             Command::new("clang")

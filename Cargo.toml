@@ -1,6 +1,6 @@
 [package]
 name = "snapink"
-version = "0.9.9"
+version = "0.10.4"
 edition = "2024"
 
 [[bin]]

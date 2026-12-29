@@ -1,9 +1,9 @@
-SnapInk 0.9.9 for Apple silicon
+SnapInk 0.10.4 for Apple silicon
 
 Compatibility
-SnapInk 0.9.9 supports macOS 13 Ventura through macOS 26 Tahoe on Apple silicon.
+SnapInk 0.10.4 supports macOS 13 Ventura through macOS 26 Tahoe on Apple silicon.
 Intel Macs are unsupported. macOS 26 is the highest verified major version.
-Automated tests passed on macOS 15.8.3 and 26.7.3. Versions 13 and 14 are
+Versions 13 and 14 are
 within the target range but were not tested for this release.
 
 macOS 27 and later are outside the supported range. On a hosted Mac running
@@ -65,3 +65,13 @@ Exported annotations become part of the image.
 Right-click a dashboard image for Open with. External viewers receive a temporary
 copy of the original, including anything hidden by your edits. Save a redacted PNG
 from the editor before sharing it.
+
+Set area saves the rectangle and immediately captures it. With the window
+open, your Screenshot preference selects clipboard or preview. Escape cancels.
+In Edit capture, Option-drag to pan and scroll to zoom between 25% and 1600%
+of the fitted view, even during a drag. Fit resets the view.
+
+The menu bar shows the installed version. In its Settings submenu, Check for
+updates queries GitHub for a stable Apple silicon DMG. Notify me of updates
+is optional and checks at launch and every 15 minutes. Downloads are manual.
+No screenshots, recognized text or translations are sent in these checks.

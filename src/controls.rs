@@ -52,7 +52,7 @@ impl App {
                         ui.add_space(4.);
                         if ui
                             .button("Set area")
-                            .on_hover_text("Drag a new region without replacing your image")
+                            .on_hover_text("Drag to save the region and capture it now")
                             .clicked()
                         {
                             self.capture(Action::SetArea)

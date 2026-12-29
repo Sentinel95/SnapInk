@@ -172,6 +172,10 @@ impl Session {
         self.events.send(Notice::Recent { id, background }).unwrap();
         self.app.process_events(&self.ctx);
     }
+    fn frame_with_modifiers(&mut self, mut events: Vec<Event>, modifiers: Modifiers) -> FullOutput {
+        events.insert(0, Event::ModifiersChanged(modifiers));
+        self.frame(events)
+    }
     fn frame(&mut self, events: Vec<Event>) -> FullOutput {
         let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
@@ -623,6 +627,239 @@ fn add_text_drag_undo_redo_and_resume_from_dashboard() {
     s.history_icon(false);
     assert_eq!(s.app.doc.as_ref().unwrap().image, original);
 }
+fn pan_before_zoom_out() -> (Session, Vec2) {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(600, 360, image::Rgba([255; 4])));
+    let center = pos2(395., 299.);
+    let offset = vec2(73., -35.);
+    let click = |pos, pressed| Event::PointerButton {
+        pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::ALT,
+    };
+    s.click("+");
+    assert_eq!(s.app.zoom, 1.25);
+    s.frame(vec![Event::PointerMoved(center)]);
+    s.frame(vec![click(center, true)]);
+    s.frame(vec![Event::PointerMoved(center + offset)]);
+    s.frame(vec![click(center + offset, false)]);
+    assert_eq!(s.app.pan, offset);
+    (s, offset)
+}
+
+fn alt_wheel(lines: f32) -> Event {
+    Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0., lines),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::ALT,
+    }
+}
+
+#[test]
+fn editor_zoom_range_buttons() {
+    let (mut s, offset) = pan_before_zoom_out();
+    for _ in 0..12 { s.click("-"); }
+    assert_eq!(s.app.zoom, 0.25);
+    assert_eq!(s.app.pan, offset);
+    s.click("+");
+    assert!(s.app.zoom > 0.25);
+    s.click("Fit");
+    assert_eq!((s.app.zoom, s.app.pan), (1., Vec2::ZERO));
+}
+
+#[test]
+fn editor_zoom_range_alt_wheel() {
+    let (mut s, offset) = pan_before_zoom_out();
+    for _ in 0..20 {
+        s.frame_with_modifiers(vec![alt_wheel(-1.)], Modifiers::ALT);
+    }
+    assert_eq!(s.app.zoom, 0.25);
+    assert!((s.app.pan - offset).length() < 0.01);
+    s.frame_with_modifiers(vec![alt_wheel(1.)], Modifiers::ALT);
+    assert!(s.app.zoom > 0.25);
+    s.frame_with_modifiers(vec![alt_wheel(50.)], Modifiers::ALT);
+    assert_eq!(s.app.zoom, 16.);
+    s.frame_with_modifiers(vec![alt_wheel(-1.)], Modifiers::ALT);
+    assert!(s.app.zoom < 16.);
+}
+
+#[test]
+fn editor_zoom_range_quarter_scale_draw_and_undo() {
+    let (mut s, offset) = pan_before_zoom_out();
+    let center = pos2(395., 299.) + offset;
+    s.frame_with_modifiers(vec![alt_wheel(-20.)], Modifiers::ALT);
+    assert_eq!(s.app.zoom, 0.25);
+    s.frame_with_modifiers(vec![], Modifiers::NONE);
+    s.app.tool = Tool::Pen;
+    let original = s.app.doc.as_ref().unwrap().image.clone();
+    s.gesture(center - vec2(15., 0.), center + vec2(15., 0.));
+    let edited = &s.app.doc.as_ref().unwrap().image;
+    assert_eq!(edited.dimensions(), (600, 360));
+    assert_ne!(edited[(300, 180)], original[(300, 180)]);
+    assert_eq!(edited[(120, 180)], original[(120, 180)]);
+    s.history_icon(false);
+    assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+}
+
+#[test]
+fn editor_zoom_range_during_alt_drag() {
+    for scale in [1., 2.] {
+        let mut s = Session::new();
+        s.pixels_per_point = scale;
+        s.app.load(RgbaImage::from_pixel(600, 360, image::Rgba([255; 4])));
+        let center = pos2(395., 299.);
+        let grab = vec2(60., -25.);
+        let start = center + grab;
+        let button = |pos, pressed| Event::PointerButton {
+            pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::ALT,
+        };
+        s.frame_with_modifiers(vec![Event::PointerMoved(start)], Modifiers::ALT);
+        s.frame_with_modifiers(vec![button(start, true)], Modifiers::ALT);
+        let mut cursor = start;
+        for lines in [-1., 2., -1., -20., 1.] {
+            cursor += vec2(12., 5.);
+            let before = s.app.zoom;
+            s.frame_with_modifiers(vec![Event::PointerMoved(cursor), alt_wheel(lines)], Modifiers::ALT);
+            assert!((s.app.zoom - before) * lines > 0., "zoom stayed at {before}");
+            let point = (cursor - center - s.app.pan) / s.app.zoom;
+            assert!((point - grab).length() < 0.01, "anchor shifted to {point:?}");
+        }
+        let zoom = s.app.zoom;
+        s.frame_with_modifiers(vec![button(cursor, false)], Modifiers::ALT);
+        s.frame(vec![]);
+        assert_eq!(s.app.zoom, zoom);
+        assert!(!s.app.doc.as_ref().unwrap().can_undo());
+        assert!(s.app.stroke.is_empty() && s.app.pan_pointer.is_none());
+    }
+}
+
+#[test]
+fn editor_zoom_out_after_alt_drag_wheel() {
+    let (mut s, offset) = pan_before_zoom_out();
+    // The pointer is over the image center after panning. Keep that point
+    // under the cursor when reaching the zoom limit and scrolling past it.
+    for _ in 0..150 {
+        s.frame(vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Point, delta: vec2(0., -4.),
+            phase: TouchPhase::Move, source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    assert_eq!(s.app.zoom, 0.25);
+    assert!((s.app.pan - offset).length() < 0.01, "pan was {:?}", s.app.pan);
+    s.click("Fit");
+    assert_eq!(s.app.pan, Vec2::ZERO);
+}
+
+#[test]
+fn editor_zoom_out_after_alt_drag_minus() {
+    let (mut s, offset) = pan_before_zoom_out();
+    for expected in [1., 0.8] {
+        s.click("-");
+        assert_eq!(s.app.zoom, expected);
+        assert_eq!(s.app.pan, offset);
+    }
+    s.click("Fit");
+    assert_eq!(s.app.pan, Vec2::ZERO);
+}
+
+#[test]
+fn editor_pan_preserves_right_and_middle_drag_after_zoom() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(600, 360, image::Rgba([255; 4])));
+    s.app.tool = Tool::Arrow;
+    let center = pos2(395., 299.);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        s.app.fit();
+        s.frame(vec![Event::PointerMoved(center)]);
+        s.frame(vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0., 4.),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        }]);
+        assert!(s.app.zoom > 1.);
+        let click = |pos, pressed| Event::PointerButton {
+            pos, button, pressed, modifiers: Modifiers::NONE,
+        };
+        s.frame(vec![click(center, true)]);
+        let to = center + vec2(51., 20.);
+        s.frame(vec![Event::PointerMoved(to)]);
+        s.frame(vec![click(to, false)]);
+        assert!(s.app.pan.x > 40. && s.app.pan.y > 10.);
+        assert!(s.app.stroke.is_empty());
+    }
+}
+
+#[test]
+fn editor_pan_at_fit_and_outside_canvas_is_bounded() {
+    let mut s = Session::new();
+    s.pixels_per_point = 2.;
+    s.app.load(RgbaImage::from_pixel(300, 160, image::Rgba([255; 4])));
+    s.app.tool = Tool::Text;
+    let from = pos2(395., 299.);
+    let button = |pos, pressed| Event::PointerButton {
+        pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::ALT,
+    };
+    s.frame(vec![Event::PointerMoved(from)]);
+    s.frame(vec![button(from, true)]);
+    s.frame(vec![button(from, false)]);
+    assert!(s.app.draft.is_none());
+    s.frame(vec![button(from, true)]);
+    let to = from + vec2(73., 25.);
+    s.frame(vec![Event::PointerMoved(to), button(to, false)]);
+    s.frame(vec![]);
+    assert_eq!(s.app.pan, to - from);
+    s.frame(vec![button(to, true)]);
+    let outside = pos2(-2000., 1800.);
+    s.frame(vec![Event::PointerMoved(outside)]);
+    s.frame(vec![button(outside, false)]);
+    assert!(s.app.pan.x < 0. && s.app.pan.x.abs() < 395.);
+    assert!(s.app.pan.y > 0. && s.app.pan.y < 245.);
+    assert!(s.app.pan_pointer.is_none() && s.app.draft.is_none());
+    s.click("Fit");
+    assert_eq!(s.app.pan, Vec2::ZERO);
+}
+
+#[test]
+fn editor_pan_keeps_tools_and_pixels_intact() {
+    let mut s = Session::new();
+    s.app.load(RgbaImage::from_pixel(600, 360, image::Rgba([255; 4])));
+    let d = s.app.doc.as_mut().unwrap();
+    d.add_label((280, 170), "Pan", 24, [0, 0, 0, 255]).unwrap();
+    let original = d.image.clone();
+    let start = pos2(395., 299.);
+    let offset = vec2(66., -38.);
+    for tool in [Tool::Pen, Tool::Move, Tool::Text, Tool::Arrow, Tool::Crop] {
+        s.app.tool = tool;
+        s.app.selected_layer = Some(0);
+        s.app.zoom = 2.;
+        s.app.pan = Vec2::ZERO;
+        s.frame(vec![Event::PointerMoved(start)]);
+        s.frame(vec![Event::PointerButton {
+            pos: start, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::ALT,
+        }]);
+        // Alt may be released before the mouse button.
+        s.frame(vec![Event::PointerMoved(start + offset)]);
+        assert_eq!(s.app.pan, offset);
+        s.frame(vec![Event::PointerButton {
+            pos: start + offset, button: PointerButton::Primary, pressed: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        assert_eq!(s.app.pan, offset);
+        assert!(s.app.stroke.is_empty() && s.app.moving_layer.is_none() && s.app.draft.is_none());
+        assert_eq!(s.app.selected_layer, Some(0));
+        assert_eq!(s.app.doc.as_ref().unwrap().image, original);
+    }
+    s.click("Fit");
+    assert_eq!(s.app.pan, Vec2::ZERO);
+    assert_eq!(s.app.zoom, 1.);
+    s.app.tool = Tool::Pen;
+    s.gesture(start, start + offset);
+    assert_ne!(s.app.doc.as_ref().unwrap().image, original);
+}
+
 #[test]
 fn drag_zoomed_and_panned_label_cancel_then_clamp() {
     let mut s = Session::new();

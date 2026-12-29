@@ -1,5 +1,23 @@
 use super::*;
 
+pub(super) const MIN_ZOOM: f32 = 0.25;
+pub(super) const MAX_ZOOM: f32 = 16.;
+
+// Use the current wheel events, without momentum from a previous frame.
+// Alt is allowed so zoom and pan can be used in one gesture.
+pub(super) fn wheel_delta(ui: &Ui, height: f32) -> f32 {
+    ui.input(|i| i.events.iter().map(|event| match event {
+        Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.command => {
+            delta.y * match unit {
+                MouseWheelUnit::Point => 1.,
+                MouseWheelUnit::Line => 40.,
+                MouseWheelUnit::Page => height,
+            }
+        }
+        _ => 0.,
+    }).sum())
+}
+
 pub(super) struct LayerDrag {
     was_selected: bool,
     index: usize,
@@ -212,22 +230,63 @@ impl App {
         let fit = (pad.width() / size.x)
             .min(pad.height() / size.y)
             .clamp(0.001, 1.);
-        if response.hovered() && self.stroke.is_empty() && self.moving_layer.is_none() {
-            let delta = ui.input(|i| i.smooth_scroll_delta.y);
+        // Decide at mouse-down. Releasing Alt before the mouse must not turn
+        // the rest of a pan into a stroke, a layer move or a text click.
+        let idle = self.stroke.is_empty() && self.moving_layer.is_none();
+        let (down, pressed, released, origin) = ui.input(|i| {
+            (
+                i.pointer.primary_down(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_released(),
+                i.pointer.press_origin(),
+            )
+        });
+        if pressed {
+            self.pan_pointer = None;
+            if idle && !self.settings_open && self.draft.is_none() && response.contains_pointer() {
+                self.pan_pointer = ui.input(|i| i.events.iter().rev().find_map(|event| match event {
+                    Event::PointerButton {
+                        button: PointerButton::Primary, pressed: true, pos, modifiers,
+                    } if modifiers.alt && area.contains(*pos) => Some(*pos),
+                    _ => None,
+                }));
+            }
+        }
+        let alt_pan = self.pan_pointer.is_some();
+        if let Some(previous) = self.pan_pointer {
+            let (pointer, focused) = ui.input(|i| (i.pointer.interact_pos(), i.focused));
+            if focused && let Some(current) = pointer {
+                self.pan += current - previous;
+            }
+            self.pan_pointer = pointer.filter(|_| down && focused);
+        }
+        // Apply the drag first, then zoom about the updated pointer. Egui's
+        // hover position can be absent while a button is held.
+        if idle && (response.hovered() || alt_pan)
+            && let Some(cursor) = ui.input(|i| i.pointer.interact_pos())
+            && area.contains(cursor)
+        {
+            let delta = wheel_delta(ui, area.height());
             if delta != 0. {
-                let next = (self.zoom * (delta * 0.003).exp()).clamp(1., 16.);
-                let offset = response.hover_pos().unwrap_or(area.center()) - area.center();
-                self.pan = offset - (offset - self.pan) * (next / self.zoom);
-                self.zoom = next;
+                let next = (self.zoom * (delta * 0.003).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
+                let offset = cursor - area.center();
+                // Reaching minimum zoom isn't a Fit command. Keep the same
+                // image point under the cursor, including on the last step.
+                if next != self.zoom {
+                    self.pan = offset - (offset - self.pan) * (next / self.zoom);
+                    self.zoom = next;
+                }
             }
         }
         let scale = fit * self.zoom;
-        let pan = response.dragged_by(PointerButton::Secondary)
+        let pan = alt_pan || response.dragged_by(PointerButton::Secondary)
             || response.dragged_by(PointerButton::Middle);
-        if pan && self.moving_layer.is_none() {
+        if pan && !alt_pan && self.moving_layer.is_none() {
             self.pan += response.drag_delta()
         }
-        let bound = ((size * scale - pad.size()) * 0.5).max(Vec2::ZERO);
+        // Allow panning even on an axis that fits. Keep at least half of the
+        // smaller span (image or viewport) visible along each axis.
+        let bound = (size * scale).max(pad.size()) * 0.5;
         self.pan = self.pan.clamp(-bound, bound);
         let rect = Rect::from_center_size(area.center() + self.pan, size * scale);
         let p = ui.painter_at(area);
@@ -246,6 +305,16 @@ impl App {
         let to_img = |q: Pos2| ((q - rect.min) / scale).clamp(Vec2::ZERO, size).to_pos2();
         let to_ui = |q: Pos2| rect.min + q.to_vec2() * scale;
         let pos = response.interact_pointer_pos();
+        if alt_pan || (idle && !down && !released && !pan && response.hovered()
+            && ui.input(|i| i.modifiers.alt))
+        {
+            ui.ctx().set_cursor_icon(if alt_pan { CursorIcon::Grabbing } else { CursorIcon::Grab });
+            if let Some(bounds) = self.selected_layer.and_then(|i| doc.layer_bounds(i)) {
+                label_outline(&p.with_clip_rect(area.intersect(rect)),
+                    Rect::from_min_max(to_ui(bounds.min), to_ui(bounds.max)));
+            }
+            return;
+        }
         if pan {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing)
         } else if response.hover_pos().is_some_and(|q| rect.contains(q)) {
@@ -255,14 +324,6 @@ impl App {
                 CursorIcon::Crosshair
             });
         }
-        let (down, pressed, released, origin) = ui.input(|i| {
-            (
-                i.pointer.primary_down(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_released(),
-                i.pointer.press_origin(),
-            )
-        });
         if matches!(self.tool, Tool::Text | Tool::Move) {
             let moving = self.tool == Tool::Move;
             if self.draft.is_some()

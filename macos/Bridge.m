@@ -245,6 +245,7 @@ void si_feedback(const char *s) {
         });
     }
 }
+#import "Updates.h"
 static void fire(int code) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (code==3) showEditor();
@@ -255,7 +256,16 @@ static void fire(int code) {
 @interface SnapMenu : NSObject
 @end
 @implementation SnapMenu
-- (void)choose:(NSMenuItem *)sender { fire((int)sender.tag); }
+- (void)choose:(NSMenuItem *)sender {
+    if (sender.tag==6) { checkUpdates(YES); return; }
+    if (sender.tag==7) {
+        [NSUserDefaults.standardUserDefaults setBool:!alertsOn() forKey:@"UpdateAlerts"];
+        sender.state=alertsOn() ? NSControlStateValueOn : NSControlStateValueOff;
+        scheduleUpdates();
+        return;
+    }
+    fire((int)sender.tag);
+}
 @end
 static SnapMenu *handler;
 static NSMenuItem *item(NSMenu *menu,NSString *label,int tag,BOOL selected) {
@@ -271,6 +281,10 @@ static NSMenu *submenu(NSMenu *menu,NSString *label) {
 }
 void si_menu(int mode,bool preview,bool readPreview,bool startup,const char *label,const char *other,int language) {
     NSMenu *menu=[NSMenu new];
+    NSMenuItem *header=[menu addItemWithTitle:[@"SnapInk v" stringByAppendingString:installedVersion()] action:nil keyEquivalent:@""];
+    header.enabled=NO;
+    header.tag=-1;
+    [menu addItem:NSMenuItem.separatorItem];
     item(menu,@"Open SnapInk",3,NO);
     [menu addItem:NSMenuItem.separatorItem];
     item(menu,[NSString stringWithFormat:@"Capture     %s",label],0,NO);
@@ -296,6 +310,8 @@ void si_menu(int mode,bool preview,bool readPreview,bool startup,const char *lab
     }
     [settings addItem:NSMenuItem.separatorItem];
     item(settings,@"Start in background at login",5,startup);
+    item(settings,@"Notify me of updates",7,alertsOn());
+    item(settings,@"Check for updates",6,NO);
     [menu addItem:NSMenuItem.separatorItem];
     item(menu,@"Quit SnapInk",4,NO);
     statusItem.menu=menu;
@@ -350,8 +366,10 @@ void si_install(void *view,bool quiet) {
     EventTypeSpec spec={kEventClassKeyboard,kEventHotKeyPressed};
     InstallApplicationEventHandler(hotKey,1,&spec,NULL,&hotHandler);
     if(quiet) si_hide();
+    scheduleUpdates();
 }
 void si_stop(void) {
+    [updateTimer invalidate]; updateTimer=nil;
     for(int i=0;i<2;i++) if(keys[i]) {UnregisterEventHotKey(keys[i]);keys[i]=NULL;}
     if(hotHandler) {RemoveEventHandler(hotHandler);hotHandler=NULL;}
     if(statusItem) [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
@@ -366,6 +384,11 @@ static void finish(void) {
     if (wasVisible && !si_hidden()) showEditor();
 }
 static void capture(NSArray<NSString *> *options) {
+#ifdef SNAPINK_TEST_CAPTURE
+    testCapture(options,operation==1,background||si_hidden());
+    finish();
+    return;
+#endif
     NSString *name=[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"png"];
     NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:name];
     NSTask *task=[NSTask new];
@@ -412,7 +435,7 @@ static void dismissPanels(void) {
         [[NSColor clearColor] setFill]; NSRectFillUsingOperation(self.box,NSCompositingOperationCopy);
         [[NSColor whiteColor] setStroke]; [NSBezierPath strokeRect:self.box];
     }
-    [@"Drag to set a fixed region    /    Esc to cancel" drawAtPoint:NSMakePoint(28,34)
+    [@"Drag to capture and save region    /    Esc to cancel" drawAtPoint:NSMakePoint(28,34)
         withAttributes:@{NSForegroundColorAttributeName:NSColor.whiteColor,NSFontAttributeName:[NSFont boldSystemFontOfSize:18]}];
 }
 - (void)mouseDown:(NSEvent *)event { self.start=event.locationInWindow; }
@@ -433,7 +456,7 @@ static void dismissPanels(void) {
     dismissPanels();
     if (w<2||h<2) {finish();return;}
     snap_region(x,y,w,h);
-    if (operation==2) {si_feedback("Fixed region saved");finish();return;}
+    // Both Set area and first-use selection deliver the new rectangle once.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,120*NSEC_PER_MSEC),dispatch_get_main_queue(),^{region(x,y,w,h);});
 }
 @end

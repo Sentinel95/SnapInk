@@ -95,7 +95,7 @@ kill -TERM "$pid"
 wait "$pid" || test "$?" -eq 143
 ln -s /Applications "$stage/Applications"
 cp macos/ReadMe.txt "$stage/"
-hdiutil create -volname SnapInk -format UDZO -fs HFS+ -srcfolder "$stage" "$work/SnapInk.dmg"
+hdiutil create -volname "SnapInk v$version" -format UDZO -fs HFS+ -srcfolder "$stage" "$work/SnapInk.dmg"
 hdiutil verify "$work/SnapInk.dmg"
 mkdir "$work/mounted"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$work/SnapInk.dmg"

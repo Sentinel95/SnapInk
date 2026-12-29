@@ -133,6 +133,7 @@ struct App {
     ignore_layer_release: bool,
     zoom: f32,
     pan: Vec2,
+    pan_pointer: Option<Pos2>,
     draft: Option<Draft>,
     ocr: Option<Recognition>,
     status: String,
@@ -233,6 +234,7 @@ impl App {
             ignore_layer_release: false,
             zoom: 1.,
             pan: Vec2::ZERO,
+            pan_pointer: None,
             draft: None,
             ocr: None,
             status: String::new(),
@@ -241,6 +243,7 @@ impl App {
     fn fit(&mut self) {
         self.zoom = 1.;
         self.pan = Vec2::ZERO;
+        self.pan_pointer = None;
     }
     fn invalidate(&mut self) {
         self.direct_copy_id = None;
@@ -866,7 +869,11 @@ impl App {
                     } else if self.worker != 0 && self.active.contains(&false) {
                         "Shortcut unavailable. Open Settings to choose another."
                     } else if self.doc.is_some() {
-                        "V to move   /   Scroll to zoom   /   Right-drag to pan"
+                        if cfg!(target_os = "macos") {
+                            "Option-drag to pan   /   Scroll to zoom   /   V to move"
+                        } else {
+                            "Alt-drag to pan   /   Scroll to zoom   /   V to move"
+                        }
                     } else {
                         &hints
                     };
@@ -903,11 +910,11 @@ impl App {
                                 self.fit()
                             }
                             if quiet(ui, "+").clicked() {
-                                self.zoom = (self.zoom * 1.25).min(16.)
+                                self.zoom = (self.zoom * 1.25).min(view::MAX_ZOOM)
                             }
                             ui.weak(format!("{:.0}%", self.zoom * 100.));
                             if quiet(ui, "-").clicked() {
-                                self.zoom = (self.zoom / 1.25).max(1.)
+                                self.zoom = (self.zoom / 1.25).max(view::MIN_ZOOM);
                             }
                         });
                     }
@@ -943,6 +950,7 @@ impl App {
             .frame(Frame::NONE.fill(surface(ui)))
             .show(ui, |ui| {
                 if self.dashboard.shown {
+                    self.pan_pointer = None;
                     self.dashboard_ui(ui)
                 } else if self.doc.is_none() {
                     self.welcome(ui)

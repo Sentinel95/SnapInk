@@ -113,18 +113,7 @@ impl ImageView {
         if response.hovered() {
             // Only consume new wheel movement. Smoothed momentum can otherwise
             // keep zooming after a direction change or a click on Fit.
-            let delta = ui.input(|i| i.events.iter().map(|event| {
-                match event {
-                    Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.command => {
-                        delta.y * match unit {
-                            MouseWheelUnit::Point => 1.,
-                            MouseWheelUnit::Line => 40.,
-                            MouseWheelUnit::Page => area.height(),
-                        }
-                    }
-                    _ => 0.,
-                }
-            }).sum::<f32>());
+            let delta = crate::view::wheel_delta(ui, area.height());
             if delta != 0. {
                 let cursor = response.hover_pos().unwrap_or(area.center());
                 self.zoom_by((delta * 0.003).exp(), cursor - area.center());
