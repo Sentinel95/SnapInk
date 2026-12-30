@@ -42,6 +42,49 @@ static NSEvent *pointerEvent(NSWindow *panel,NSEventType type,CGFloat x,CGFloat 
     return [NSEvent mouseEventWithType:type location:NSMakePoint(x,y) modifierFlags:0
         timestamp:0 windowNumber:panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
 }
+
+// Check the actual menu routing without blocking CI on AppKit menu tracking.
+@interface TestStatusMenu : NSMenu
+@property(nonatomic) NSInteger openings;
+@end
+@implementation TestStatusMenu
+- (BOOL)popUpMenuPositioningItem:(NSMenuItem *)item atLocation:(NSPoint)point inView:(NSView *)view {
+    assert(view==statusItem.button);
+    self.openings++;
+    return NO;
+}
+@end
+static void checkStatusToggle(NSWindow *w) {
+    NSStatusBarButton *button=statusItem.button;
+    assert(!statusItem.menu && button.target==handler && button.action==@selector(statusClicked:));
+    NSEvent *left=pointerEvent(button.window,NSEventTypeLeftMouseUp,2,2);
+    NSEvent *right=pointerEvent(button.window,NSEventTypeRightMouseUp,2,2);
+    NSEvent *control=[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagControl timestamp:0 windowNumber:button.window.windowNumber
+        context:nil eventNumber:0 clickCount:1 pressure:1];
+    NSMenu *original=statusMenu;
+    TestStatusMenu *probe=[TestStatusMenu new];
+    statusMenu=probe;
+    for (int i=0;i<4;i++) {
+        lastAction=-1;
+        [handler handleClick:left];
+        assert(lastAction==3 && w.visible && !si_hidden());
+        [handler handleClick:right];
+        assert(probe.openings==2*i+1 && w.visible && !si_hidden());
+        lastAction=-1;
+        [handler handleClick:left];
+        assert(lastAction==-1 && !w.visible && si_hidden() && statusItem.button==button);
+        [handler handleClick:control];
+        assert(probe.openings==2*i+2 && !w.visible && si_hidden() && lastAction==-1);
+    }
+    busy=true;
+    [handler handleClick:left];
+    assert(lastAction==-1 && !w.visible && si_hidden());
+    busy=false;
+    statusMenu=original;
+    assert(keys[0] && keys[1] && hotHandler);
+}
+
 static int captures;
 static void testCapture(NSArray<NSString *> *options,bool read,bool bg) {
     assert(!read && bg && !panels && busy);
@@ -146,33 +189,68 @@ static void checkMacScreens(NSWindow *window) {
     printf("Checked initial frame on all %lu available display modes and four Neo presets.\n",(unsigned long)count);
 }
 
+@interface MoveProbe : NSView
+@property NSInteger exits;
+@property BOOL simulatingResize;
+@end
+@implementation MoveProbe
+- (BOOL)inLiveResize { return self.simulatingResize || [super inLiveResize]; }
+- (void)mouseExited:(NSEvent *)event {
+    assert(event.type==NSEventTypeMouseExited);
+    assert(event.windowNumber==self.window.windowNumber);
+    self.exits++;
+}
+@end
+
+static void checkTitleDrag(NSWindow *w, MoveProbe *probe) {
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    NSInteger before=probe.exits;
+    NSWindow *other=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,40,40)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    [center postNotificationName:NSWindowWillMoveNotification object:other];
+    probe.simulatingResize=YES;
+    [center postNotificationName:NSWindowWillMoveNotification object:w];
+    probe.simulatingResize=NO;
+    assert(probe.exits==before);
+    for (int drag=1;drag<=3;drag++) {
+        [center postNotificationName:NSWindowWillMoveNotification object:w];
+        for (int step=0;step<60;step++)
+            [center postNotificationName:NSWindowDidMoveNotification object:w];
+        assert(probe.exits==before+drag);
+    }
+    puts("Title-bar drag passed: one client hover reset per move, unrelated windows and live resizing unaffected.");
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp finishLaunching];
         NSWindow *w=[[NSWindow alloc] initWithContentRect:NSMakeRect(80,80,640,420)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+        MoveProbe *probe=[[MoveProbe alloc] initWithFrame:w.contentView.bounds];
+        w.contentView=probe;
         [w makeKeyAndOrderFront:nil];
         checkMacScreens(w);
         si_install((__bridge void *)w.contentView,false);
+        checkTitleDrag(w,probe);
         si_menu(1,true,false,false,"Ctrl + Shift + 4","Ctrl + Shift + 5",0);
-        assert(statusItem && statusItem.menu && statusItem.button.image);
-        NSMenuItem *header=[statusItem.menu itemAtIndex:0];
-        assert(!header.enabled && [header.title isEqual:@"SnapInk v0.10.4"]);
+        assert(statusItem && statusMenu && statusItem.button.image);
+        NSMenuItem *header=[statusMenu itemAtIndex:0];
+        assert(!header.enabled && [header.title isEqual:@"SnapInk v0.10.6"]);
         NSDictionary *release=@{@"draft":@NO,@"prerelease":@NO,@"tag_name":@"v0.10.12",
             @"assets":@[@{@"state":@"uploaded",@"name":@"SnapInk-v0.10.12-macOS-arm64.dmg"}]};
-        assert([newestMacRelease(@[release],@"0.10.4") isEqual:@"0.10.12"]);
+        assert([newestMacRelease(@[release],@"0.10.6") isEqual:@"0.10.12"]);
         assert([newestMacRelease(@[release],@"0.11.0") isEqual:@"0.11.0"]);
         NSMutableDictionary *other=[release mutableCopy];
         other[@"assets"]=@[@{@"name":@"SnapInk-v0.10.12-Setup-x64.msi",@"state":@"uploaded"}];
-        assert([newestMacRelease(@[other],@"0.10.4") isEqual:@"0.10.4"]);
-        assert(!newestMacRelease(@{},@"0.10.4"));
-        assert(!newestMacRelease(@[@{}],@"0.10.4"));
+        assert([newestMacRelease(@[other],@"0.10.6") isEqual:@"0.10.6"]);
+        assert(!newestMacRelease(@{},@"0.10.6"));
+        assert(!newestMacRelease(@[@{}],@"0.10.6"));
         other=[release mutableCopy];
         other[@"prerelease"]=@YES;
-        assert([newestMacRelease(@[other],@"0.10.4") isEqual:@"0.10.4"]);
-        assert([newestMacRelease(@[],@"0.10.4") isEqual:@"0.10.4"]);
-        NSMenu *settings=[statusItem.menu itemWithTitle:@"Settings"].submenu;
+        assert([newestMacRelease(@[other],@"0.10.6") isEqual:@"0.10.6"]);
+        assert([newestMacRelease(@[],@"0.10.6") isEqual:@"0.10.6"]);
+        NSMenu *settings=[statusMenu itemWithTitle:@"Settings"].submenu;
         assert([[[settings itemWithTitle:@"Capture mode"].submenu itemWithTitle:@"Fixed region"] state]==NSControlStateValueOn);
         assert([[[settings itemWithTitle:@"Capture + OCR (editor open)"].submenu itemWithTag:23] state]==NSControlStateValueOn);
         NSMenu *ocr=[settings itemWithTitle:@"OCR language"].submenu;
@@ -193,6 +271,7 @@ int main(void) {
         assert(keys[1]==original && ids[1]==active);
         si_hide();
         assert(si_hidden() && !w.visible);
+        checkStatusToggle(w);
         chooseItem([[settings itemWithTitle:@"Capture mode"].submenu itemWithTag:2],2);
         checkFixedSelection();
         assert(captures==2);
@@ -207,16 +286,16 @@ int main(void) {
         chooseItem(chinese,(int)chinese.tag);
         assert(si_hidden() && !w.visible);
         si_menu(1,true,false,false,"Ctrl + Shift + 4","Ctrl + Shift + 5",(int)chinese.tag-100);
-        settings=[statusItem.menu itemWithTitle:@"Settings"].submenu;
+        settings=[statusMenu itemWithTitle:@"Settings"].submenu;
         assert([[[settings itemWithTitle:@"OCR language"].submenu itemWithTag:chinese.tag] state]==NSControlStateValueOn);
         for(int i=0;i<4;i++) {
             chooseItem([[settings itemWithTitle:@"Capture mode"].submenu itemWithTag:10+i],10+i);
             for(int action=0;action<2;action++) {
-                chooseItem([statusItem.menu itemAtIndex:4+action],action);
+                chooseItem([statusMenu itemAtIndex:4+action],action);
                 assert(si_hidden() && !w.visible && NSApp.activationPolicy==NSApplicationActivationPolicyAccessory);
             }
         }
-        chooseItem([statusItem.menu itemWithTag:3],3);
+        chooseItem([statusMenu itemWithTag:3],3);
         assert(!si_hidden() && w.visible);
         char *apps=si_viewers();
         assert(apps && strlen(apps)>2);
@@ -241,7 +320,10 @@ int main(void) {
         [pb releaseGlobally];
         si_release(json);si_release(mask);free(pixels);
         si_stop();
-        assert(!keys[0] && !keys[1] && !hotHandler && !statusItem);
+        NSInteger exits=probe.exits;
+        [NSNotificationCenter.defaultCenter postNotificationName:NSWindowWillMoveNotification object:w];
+        assert(!editorMoveObserver && exits==probe.exits);
+        assert(!keys[0] && !keys[1] && !hotHandler && !statusItem && !statusMenu);
         puts("Menu, shortcut conflicts, fixed-region drag/clip/cancel, hide/reopen, app selection, text rendering, Vision and private pasteboard checks passed.");
     }
     return 0;

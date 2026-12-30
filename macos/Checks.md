@@ -1,6 +1,6 @@
 # SnapInk desktop checks for macOS
 
-SnapInk 0.10.4 supports macOS 13 through 26 on Apple silicon. Record the Mac model and exact macOS version with each result. Keep any macOS 27 compatibility checks separate from the supported results.
+SnapInk 0.10.6 supports macOS 13 through 26 on Apple silicon. Record the Mac model and exact macOS version with each result. Keep any macOS 27 compatibility checks separate from the supported results.
 
 Run these on an Apple silicon Mac after the automated checks pass. Use a test screenshot with no personal information. Save any clipboard contents you need first.
 
@@ -18,4 +18,6 @@ Run these on an Apple silicon Mac after the automated checks pass. Use a test sc
 12. Zoom and pan each image, switch between versions, then use **Fit**. Copy and save both versions and compare the full PNG dimensions in Preview. Relaunch and confirm the model is still selected.
 
 13. In Edit capture, hold Option and drag with the primary button. While still holding both, scroll out to 25% and reverse direction. Verify the point under the pointer remains anchored, no annotation appears, and Fit recenters. Repeat at Retina scale. Draw and undo at 25%.
-14. Check that Finder, the mounted volume and the menu-bar header show 0.10.4. Check for updates from Settings in the menu bar. With networking disabled, verify a failure message. With networking enabled, expect a version result. Verify a Windows-only release does not offer an update. Confirm that automatic checks default to off.
+14. Check that Finder, the mounted volume and the menu-bar header show 0.10.6. Check for updates from Settings in the menu bar. With networking disabled, verify a failure message. With networking enabled, expect a version result. Verify a Windows-only release does not offer an update. Confirm that automatic checks default to off.
+15. Click the menu bar icon four times. Check that each click alternates between showing and hiding the window. Right-click and Control-click for Settings and Quit. Check that opening the menu leaves the window in its current state. Hide the window, take a screenshot, then click the icon and check Dashboard.
+16. Drag the title bar across the display and between displays with different scaling. Check the cursor, text sharpness, normal resizing, selection and Option-drag after release. Repeat while a large capture is open.

@@ -213,6 +213,7 @@ int si_login(int change) {
 
 static __weak NSWindow *editor;
 static NSStatusItem *statusItem;
+static NSMenu *statusMenu;
 static NSMenuItem *messageItem;
 static bool hidden, busy, wasVisible, background;
 static EventHotKeyRef keys[2];
@@ -256,6 +257,29 @@ static void fire(int code) {
 @interface SnapMenu : NSObject
 @end
 @implementation SnapMenu
+- (void)handleClick:(NSEvent *)event {
+    NSStatusBarButton *button=statusItem.button;
+    if (event.type==NSEventTypeRightMouseUp || (event.modifierFlags & NSEventModifierFlagControl)) {
+        NSRect bounds=button.bounds;
+        NSPoint anchor=NSMakePoint(NSMinX(bounds),button.isFlipped ? NSMaxY(bounds) : NSMinY(bounds));
+        [button highlight:YES];
+        [statusMenu popUpMenuPositioningItem:nil atLocation:anchor inView:button];
+        [button highlight:NO];
+        return;
+    }
+    // AppKit can change focus before delivering the click. Use the window's
+    // visibility and apply the toggle immediately on the main thread.
+    if (!editor || busy || editor.attachedSheet || NSApp.modalWindow) return;
+    if (si_hidden() || !editor.visible) {
+        showEditor();
+        snap_action(3);
+    } else {
+        si_hide();
+    }
+}
+- (void)statusClicked:(NSStatusBarButton *)sender {
+    [self handleClick:NSApp.currentEvent];
+}
 - (void)choose:(NSMenuItem *)sender {
     if (sender.tag==6) { checkUpdates(YES); return; }
     if (sender.tag==7) {
@@ -314,7 +338,8 @@ void si_menu(int mode,bool preview,bool readPreview,bool startup,const char *lab
     item(settings,@"Check for updates",6,NO);
     [menu addItem:NSMenuItem.separatorItem];
     item(menu,@"Quit SnapInk",4,NO);
-    statusItem.menu=menu;
+    // Assigning statusItem.menu would intercept left clicks too.
+    statusMenu=menu;
 }
 static OSStatus hotKey(EventHandlerCallRef handlerRef,EventRef event,void *context) {
     EventHotKeyID key={0};
@@ -353,16 +378,45 @@ static NSRect fitInitialFrame(NSRect frame, NSRect usable, NSSize minimum) {
     return frame;
 }
 
+// AppKit moves the window surface. Clear the winit view's cached pointer
+// once at the start so raw drag deltas don't keep requesting egui frames.
+// No event monitor or paint suppression: resizing, Retina changes and
+// Option-dragging inside the canvas continue through their normal paths.
+static id editorMoveObserver;
+static void observeEditorMoves(NSView *view) {
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    if (editorMoveObserver) {
+        [center removeObserver:editorMoveObserver];
+        editorMoveObserver=nil;
+    }
+    if (!view.window) return;
+    __weak NSView *weakView=view;
+    editorMoveObserver=[center addObserverForName:NSWindowWillMoveNotification
+        object:view.window queue:nil usingBlock:^(NSNotification *note) {
+            NSView *client=weakView;
+            if (!client || client.window!=note.object || client.inLiveResize) return;
+            NSEvent *exitEvent=[NSEvent enterExitEventWithType:NSEventTypeMouseExited
+                location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                windowNumber:client.window.windowNumber context:nil eventNumber:0
+                trackingNumber:0 userData:NULL];
+            if (exitEvent) [client mouseExited:exitEvent];
+        }];
+}
+
 void si_install(void *view,bool quiet) {
     editor=[(__bridge NSView *)view window];
     NSScreen *screen=editor.screen ?: NSScreen.mainScreen;
     NSRect minimum=[editor frameRectForContentRect:NSMakeRect(0,0,790,490)];
     NSRect fitted=fitInitialFrame(editor.frame,screen.visibleFrame,minimum.size);
     if (!NSEqualRects(editor.frame,fitted)) [editor setFrame:fitted display:NO];
+    observeEditorMoves((__bridge NSView *)view);
     handler=[SnapMenu new];
     statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     statusItem.button.image=[NSImage imageWithSystemSymbolName:@"viewfinder" accessibilityDescription:@"SnapInk"];
-    statusItem.button.toolTip=@"SnapInk";
+    statusItem.button.toolTip=@"SnapInk — Click to show or hide. Right-click for options.";
+    statusItem.button.target=handler;
+    statusItem.button.action=@selector(statusClicked:);
+    [statusItem.button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
     EventTypeSpec spec={kEventClassKeyboard,kEventHotKeyPressed};
     InstallApplicationEventHandler(hotKey,1,&spec,NULL,&hotHandler);
     if(quiet) si_hide();
@@ -371,11 +425,12 @@ void si_install(void *view,bool quiet) {
 #endif
 }
 void si_stop(void) {
+    observeEditorMoves(nil);
     [updateTimer invalidate]; updateTimer=nil;
     for(int i=0;i<2;i++) if(keys[i]) {UnregisterEventHotKey(keys[i]);keys[i]=NULL;}
     if(hotHandler) {RemoveEventHandler(hotHandler);hotHandler=NULL;}
     if(statusItem) [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
-    statusItem=nil; handler=nil;
+    statusItem=nil; statusMenu=nil; messageItem=nil; handler=nil;
 }
 
 // Stored rectangles are in Quartz display points, independent of Retina pixel scale.

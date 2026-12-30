@@ -1,7 +1,7 @@
-SnapInk 0.10.4 for Apple silicon
+SnapInk 0.10.6 for Apple silicon
 
 Compatibility
-SnapInk 0.10.4 supports macOS 13 Ventura through macOS 26 Tahoe on Apple silicon.
+SnapInk 0.10.6 supports macOS 13 Ventura through macOS 26 Tahoe on Apple silicon.
 Intel Macs are unsupported. macOS 26 is the highest verified major version.
 Versions 13 and 14 are targeted but untested.
 
@@ -48,7 +48,9 @@ in screen points. Use Set area to change it. App window uses the system window p
 Full screen captures the main display. A temporary PNG is removed after decoding.
 
 Background use
-Close the window to leave SnapInk in the menu bar. Capturing while hidden sends
+Click the menu bar icon to show SnapInk. Click again to hide it and keep the
+shortcuts active. Right-click or Control-click for capture, Settings and Quit.
+Closing the window also leaves SnapInk running. Capturing while hidden sends
 images or OCR text to the clipboard and keeps the original in Dashboard.
 Choose Open SnapInk from the menu bar to see recent captures. Quit SnapInk ends
 the session and drops the history. Start at login is optional.

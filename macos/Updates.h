@@ -1,6 +1,6 @@
 // Included by Bridge.m. All UI and preference changes run on the main queue.
 static NSString *installedVersion(void) {
-    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0.10.4";
+    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0.10.6";
 }
 static NSString *newestMacRelease(id releases, NSString *current) {
     if (![releases isKindOfClass:NSArray.class]) return nil;

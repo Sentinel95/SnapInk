@@ -2,8 +2,7 @@ name: SnapInk on Apple silicon
 on:
   workflow_dispatch:
   push:
-    branches: [macos/apple-silicon]
-    paths: ['src/**', 'macos/**', 'Cargo.*', 'build.rs', 'Build SnapInk.command', 'assets/**']
+    branches: [build/mac-0106]
 permissions:
   contents: read
 jobs:
@@ -38,6 +37,7 @@ jobs:
             target/release
             target/aarch64-apple-darwin/release
           key: snapink-1.101-arm64-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: snapink-1.101-arm64-${{ matrix.os }}-
       - name: Test, build and verify the signed disk image
         run: SNAPINK_TEST_PASTEBOARD=1 bash macos/build.sh
       - uses: actions/upload-artifact@v6
