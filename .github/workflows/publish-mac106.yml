@@ -1,0 +1,55 @@
+name: Publish verified SnapInk 0.10.6 for Mac
+on:
+  push:
+    branches: [build/publish-mac-0106]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Sentinel95/SnapInk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verify both Apple silicon jobs and publish the tested DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Sentinel95/SnapInk
+        run: |
+          set -euo pipefail
+          target=b1ae934f7154d33231848e494c706cce7afc2680
+          api=repos/Sentinel95/SnapInk
+          dmg=SnapInk-v0.10.6-macOS-arm64.dmg
+          test "$(gh api "$api/commits/macos%2Fapple-silicon" --jq .sha)" = "$target"
+          test "$(gh api "$api/actions/runs/52747380786" --jq .head_sha)" = "54cf7966ca1183249b28fdb2b9a7ad8512c9163a"
+          test "$(gh api "$api/actions/runs/52747380786" --jq .conclusion)" = success
+          test "$(gh api "$api/actions/jobs/163265203277" --jq .conclusion)" = success
+          test "$(gh api "$api/actions/jobs/163255422529" --jq .conclusion)" = success
+          gh api "$api/actions/artifacts/18239984332/zip" > build.zip
+          echo "9bd7a31d6ac2a808e03228a0e61a0c0ab4d0cac42e6e5223883e44ed9bb0ec0d  build.zip" | sha256sum -c -
+          unzip -p build.zip "$dmg" > "$dmg"
+          echo "66017630ca2a50be0618b28e7d29b0e5a3d37675d5e92587a455855b16934110  $dmg" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          ## SnapInk 0.10.6 for Apple silicon
+
+          Click the SnapInk menu bar icon to show the window. Click it again to hide it. Capture shortcuts keep working in the background. Right-click or Control-click the icon for **Settings**, capture commands and **Quit SnapInk**.
+
+          When you drag the title bar, SnapInk clears the previous hover position once so mouse movement can stop requesting unnecessary redraws. Hold **Option** and drag inside the editor to pan the image. Scroll during the drag to zoom from 25% to 1600%.
+
+          Quit the previous version, open the DMG and drag SnapInk into Applications. Launch it there and allow Screen Recording if prompted. The app is ad hoc signed and has no Apple notarization.
+
+          OCR and translation run locally. You can keep your existing model or [download the optional translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true).
+
+          Verified on macOS 15.8.3 and 26.7.3 on Apple silicon. The supported range is macOS 13 through 26. Versions 13 and 14 were not tested. [Test report](https://github.com/Sentinel95/SnapInk/blob/v0.10.6/SnapInk-v0.10.6-macOS-Test-Report.md)
+
+          SHA-256 for the DMG is `66017630ca2a50be0618b28e7d29b0e5a3d37675d5e92587a455855b16934110`.
+
+          The [Windows 11 x64 installer (v0.9.9)](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-Setup-x64.msi) remains available.
+          NOTES
+          gh release create v0.10.6 "$dmg" SHA256SUMS.txt --target "$target" --title "SnapInk v0.10.6 for macOS · Apple silicon" --notes-file notes.md --draft
+          gh release edit v0.10.6 --draft=false --latest
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/Sentinel95/SnapInk/releases/download/v0.10.6/$dmg" -o public.dmg
+          cmp "$dmg" public.dmg
+          echo "Verified public DMG"
+          wc -c public.dmg
