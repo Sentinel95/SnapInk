@@ -2,18 +2,20 @@
 
 Capture a region or window, annotate the screenshot, and copy text with on-device OCR. On Windows and Apple silicon Macs, SnapInk can translate text directly on the image. Switch between the original and translated previews or copy the translated image. Screenshots and recognized text stay on your device.
 
-## Apple silicon release · 0.10.4
+## Apple silicon release · 0.10.6
 
-[Read the macOS test report](SnapInk-v0.10.4-macOS-Test-Report.md) for the verified DMG, checksum and compatibility details. Both Apple silicon runs passed on macOS 15.8.3 and 26.7.3. The supported range remains 13 through 26.
+[Read the macOS test report](SnapInk-v0.10.6-macOS-Test-Report.md) for the verified DMG, checksum and compatibility details. Both Apple silicon runs passed on macOS 15.8.3 and 26.7.3. The supported range remains 13 through 26.
 
-**Set area** immediately takes a screenshot. Hold **Option** and drag to pan in Edit capture, then scroll to zoom from 25% to 1600% without releasing the mouse. The menu bar shows the installed version and offers optional GitHub update checks under Settings.
+Click the SnapInk menu bar icon to show the window. Click it again to hide it. Capture shortcuts keep working in the background. Right-click or Control-click the icon for **Settings**, capture commands and **Quit SnapInk**.
+
+When you drag the title bar, SnapInk clears the previous hover position once so mouse movement can stop requesting unnecessary redraws. Hold **Option** and drag inside the editor to pan the image. Scroll during the drag to zoom from 25% to 1600%.
 
 ## Downloads
 
 | Download | What you need |
 | --- | --- |
 | [SnapInk v0.9.9 for Windows 11 x64](https://github.com/Sentinel95/SnapInk/releases/download/v0.9.9/SnapInk-v0.9.9-Setup-x64.msi) | 29.08 MB MSI. Includes the translation engine and Chinese OCR. |
-| [SnapInk v0.10.4 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.10.4/SnapInk-v0.10.4-macOS-arm64.dmg) | **macOS 13 through 26** on Apple silicon only. [Check your macOS version and OCR support](#apple-silicon-macs-0104). |
+| [SnapInk v0.10.6 for Apple silicon](https://github.com/Sentinel95/SnapInk/releases/download/v0.10.6/SnapInk-v0.10.6-macOS-arm64.dmg) | **macOS 13 through 26** on Apple silicon only. [Check your macOS version and OCR support](#apple-silicon-macs-0106). |
 | [Optional offline translation pack](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf?download=true) | 1.13 GB from [Tencent on Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF). Keep the file on a local drive, then choose **Dashboard → Languages → Select pack**. |
 
 Already using the Hy-MT2 pack? Keep your existing file. SnapInk reads it in place. [See setup and verification instructions](#optional-ai-translation-pack).
@@ -74,27 +76,27 @@ Choose **OCR** or press **Ctrl+R**. Correct the extracted text if needed, select
 - [Windows x64 portable ZIP v0.6.2](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.2/SnapInk-v0.6.2-Windows-x64.zip) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.2)
 - [Apple silicon DMG v0.6.1](https://github.com/Sentinel95/SnapInk/releases/download/v0.6.1/SnapInk-v0.6.1-macOS-arm64.dmg) · [Release notes and checksum](https://github.com/Sentinel95/SnapInk/releases/tag/v0.6.1)
 
-## Apple silicon Macs (0.10.4)
+## Apple silicon Macs (0.10.6)
 
-**SnapInk 0.10.4 supports Apple silicon Macs running macOS 13 Ventura through macOS 26 Tahoe.** Intel Macs are unsupported. macOS 26 is the highest verified major version.
+**SnapInk 0.10.6 supports Apple silicon Macs running macOS 13 Ventura through macOS 26 Tahoe.** Intel Macs are unsupported. macOS 26 is the highest verified major version.
 
-| macOS version | Status for SnapInk 0.10.4 |
+| macOS version | Status for SnapInk 0.10.6 |
 | --- | --- |
 | 13 Ventura and 14 Sonoma | Within the target range. This release was not tested on these versions. |
-| 15 Sequoia | [116 tests passed on 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/52591206609/job/162742448951). |
-| 26 Tahoe | [116 tests passed on 26.7.3](https://github.com/Sentinel95/SnapInk/actions/runs/52591206609/job/162746973686), including an extra check for small displays. |
+| 15 Sequoia | [116 Rust tests passed on 15.8.3](https://github.com/Sentinel95/SnapInk/actions/runs/52747380786/job/163265203277). Native AppKit and disk image checks passed. |
+| 26 Tahoe | [116 Rust tests passed on 26.7.3](https://github.com/Sentinel95/SnapInk/actions/runs/52747380786/job/163255422529). Native AppKit and disk image checks passed. |
 | 27 and later | Outside the supported range. OCR may fail on macOS 27. |
 
 **What happened on macOS 27?** Apple Vision failed to read a simple English image on a [hosted Mac running 27.0.1](https://github.com/Sentinel95/SnapInk/actions/runs/52367149550/job/161982789659), even after a CPU retry. This can prevent **Capture + OCR** from copying text and block image translation. We have not confirmed the issue on physical Macs. The app does not enforce an upper version limit.
 
 The published DMG was built on macOS 15.8.3. Both successful runs used the same app code and verified the mounted disk image. The MacBook Neo display tests used simulated sizes.
 
-[Mac source for this build](https://github.com/Sentinel95/SnapInk/tree/v0.10.4) · [Tests and DMG verification](https://github.com/Sentinel95/SnapInk/actions/runs/52591206609)
+[Mac source for this build](https://github.com/Sentinel95/SnapInk/tree/v0.10.6) · [Tests and DMG verification](https://github.com/Sentinel95/SnapInk/actions/runs/52747380786)
 
-SHA-256 for `SnapInk-v0.10.4-macOS-arm64.dmg`
+SHA-256 for `SnapInk-v0.10.6-macOS-arm64.dmg`
 
 ```text
-a43c837c8567dd114828e5dc0ddf5f90c814a14d4c55e353f369f0743f97be85
+66017630ca2a50be0618b28e7d29b0e5a3d37675d5e92587a455855b16934110
 ```
 
 Use **Control+Shift+4** for a screenshot or **Control+Shift+5** to copy text. Paste with **Command+V**. Set the OCR language in Settings or the menu bar. Apple Vision reads the text locally, including Chinese. Available languages depend on your version of macOS. **Command+C** copies selected OCR text, or the image when no text is selected. Closing the window keeps captures in Dashboard without reopening the editor.
@@ -109,7 +111,7 @@ Quit any running copy of SnapInk, open the DMG and drag SnapInk into Application
 
 1. Install Apple's Xcode Command Line Tools, CMake 3.20 or newer and stable Rust for Apple silicon from [rustup.rs](https://rustup.rs/). The first build needs internet access to download the locked Rust dependencies and pinned llama.cpp source. The app itself works offline.
 2. Double-click **Build SnapInk.command**, or run `bash macos/build.sh` from the extracted project directory in Terminal. Run this from your desktop with other copies of SnapInk closed. The native test briefly opens a window and registers Control+Option+Shift+F7 and F8 in sequence.
-3. The script runs the AppKit integration checks and Rust tests before building the app. It verifies the arm64 binary, deployment target, local signature, launch and disk image. On success, find `dist/SnapInk-v0.10.4-macOS-arm64.dmg` and drag SnapInk into Applications.
+3. The script runs the AppKit integration checks and Rust tests before building the app. It verifies the arm64 binary, deployment target, local signature, launch and disk image. On success, find `dist/SnapInk-v0.10.6-macOS-arm64.dmg` and drag SnapInk into Applications.
 
 Set `SNAPINK_TEST_MODEL` to the absolute path of the optional GGUF file to include the seven model tests in a local build. The GitHub Actions runner checks the model checksum, runs these tests and checks the real pasteboard. The disk image includes the CPU helper and excludes the model.
 
